@@ -12,6 +12,7 @@ import asyncio
 import json
 import os
 import socket
+import struct
 import tempfile
 import time
 from pathlib import Path
@@ -20,7 +21,13 @@ from typing import Any
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
-from backend.e1_capture.live import LiveCapture, _SCAPY_AVAILABLE
+from backend.e1_capture.live import (
+    _AFPACKET_AVAILABLE,
+    _SCAPY_AVAILABLE,
+    AFPacketCapture,
+    LiveCapture,
+    _linux_interfaces,
+)
 from backend.e2_dissection import ProtocolDissector
 from backend.e3_flows import FlowGrouper
 from backend.e3_flows.correlator import CorrelationHub
@@ -641,17 +648,20 @@ import uuid
 _capture_sessions: dict[str, threading.Event] = {}
 
 
-_cached_interfaces: list[dict[str, str]] | None = None
+_cached_local_interfaces: list[dict[str, str]] | None = None
+_remote_sensors: dict[str, dict[str, Any]] = {}
+_remote_sensor_lock = threading.Lock()
+_sensor_subscribers: dict[str, set[asyncio.Queue]] = {}
+_INTERNAL_STREAM_PORTS = frozenset((8000, 8001, 8002, 8003, 8004, 9000, 9001, 9002, 5173))
 
 
-@router.get("/interfaces")
-def get_interfaces() -> list[dict[str, str]]:
-    """List available network interfaces for live capture."""
-    global _cached_interfaces
-    if _cached_interfaces is not None:
-        return _cached_interfaces
+def _get_local_interfaces() -> list[dict[str, str]]:
+    """Discover and cache local network interfaces on Windows or Linux."""
+    global _cached_local_interfaces
+    if _cached_local_interfaces is not None:
+        return _cached_local_interfaces
 
-    interfaces = [{"name": "auto", "description": "Auto (Default Active NIC)"}]
+    interfaces: list[dict[str, str]] = []
     try:
         from scapy.arch.windows import get_windows_if_list
         skip_keywords = ["filter", "scheduler", "qos", "wfp", "miniport", "teredo", "ip-https", "6to4", "kernel debug", "npcap packet driver"]
@@ -666,6 +676,13 @@ def get_interfaces() -> list[dict[str, str]]:
                 label = f"{name} ({desc})" if desc and desc.lower() != name.lower() else name
                 interfaces.append({"name": name, "description": label})
     except Exception:
+        pass
+
+    if not interfaces and _AFPACKET_AVAILABLE:
+        for name in _linux_interfaces():
+            interfaces.append({"name": name, "description": f"{name} (Linux AF_PACKET)"})
+
+    if not interfaces:
         try:
             from scapy.all import IFACES
             for entry in IFACES.values():
@@ -675,18 +692,61 @@ def get_interfaces() -> list[dict[str, str]]:
                     interfaces.append({"name": name, "description": f"{name} ({desc})"})
         except Exception:
             pass
-    if len(interfaces) == 1:
+
+    if not interfaces:
         interfaces.extend([
             {"name": "Wi-Fi", "description": "Wi-Fi Wireless Adapter"},
             {"name": "Ethernet", "description": "Ethernet Local Network"},
-            {"name": "Loopback", "description": "Npcap Loopback Adapter"}
+            {"name": "Loopback", "description": "Npcap Loopback Adapter"},
         ])
-    _cached_interfaces = interfaces
+
+    _cached_local_interfaces = interfaces
     return interfaces
+
+
+@router.get("/interfaces")
+def get_interfaces() -> list[dict[str, str]]:
+    """List available capture sources (auto, connected remote sensors, and local NICs)."""
+    interfaces = [{"name": "auto", "description": "Auto (Default Active NIC)"}]
+    with _remote_sensor_lock:
+        sensors = list(_remote_sensors.values())
+    if sensors:
+        for s in sensors:
+            interfaces.append({
+                "name": f"sensor:{s['sensor_id']}",
+                "description": f"Remote Sensor: {s['name']} ({s['remote_ip']} · {s['iface']})",
+            })
+        if len(sensors) > 1:
+            interfaces.append({
+                "name": "sensor:all",
+                "description": "Remote Sensors: All Connected Routers",
+            })
+    interfaces.extend(_get_local_interfaces())
+    return interfaces
+
+
+@router.get("/sensors")
+def list_remote_sensors() -> dict[str, Any]:
+    """List active remote packet-capture sensors streaming to /ws/sensor."""
+    with _remote_sensor_lock:
+        sensors = [dict(s) for s in _remote_sensors.values()]
+    return {"count": len(sensors), "sensors": sensors}
 
 
 def _check_sniff_available(iface: Any = None) -> bool:
     """Check if the process has permissions and library support for live raw sniffing."""
+    if _AFPACKET_AVAILABLE:
+        try:
+            if os.geteuid() == 0:
+                return True
+        except AttributeError:
+            pass
+        try:
+            probe_sock = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x0003))
+            probe_sock.close()
+            return True
+        except OSError:
+            pass
     if not _SCAPY_AVAILABLE:
         return False
     import platform
@@ -706,13 +766,253 @@ def _check_sniff_available(iface: Any = None) -> bool:
     return True
 
 
+def _build_stream_packet_event(
+    raw: bytes,
+    ts: float,
+    index: int,
+    dissector: ProtocolDissector,
+    sensor_name: str | None = None,
+) -> dict[str, Any] | None:
+    """Dissect raw Ethernet frame into a Wireshark-ready SSE packet dictionary."""
+    pkt = Packet(index=index, timestamp=ts, length=len(raw), raw_bytes=raw)
+    decoded = dissector.dissect_one(pkt)
+
+    src_ip = dst_ip = src_port = dst_port = protocol = info = ""
+    ip_id = 0
+    tcp_seq = None
+    tcp_flags_val = 0
+    for layer in decoded.layers:
+        f = layer.fields
+        if layer.name in ("IPv4", "IPv6") and not src_ip:
+            src_ip, dst_ip, protocol = str(f.get("src", "")), str(f.get("dst", "")), layer.name
+        if layer.name == "IPv4":
+            ip_id = f.get("id", 0)
+        if layer.name == "TCP" and not src_port:
+            src_port, dst_port, protocol = str(f.get("src_port", "")), str(f.get("dst_port", "")), "TCP"
+            tcp_seq = f.get("seq")
+            tcp_flags_val = f.get("flags", 0)
+            info = f"Seq={tcp_seq} [{_tcp_flags(tcp_flags_val)}]"
+        if layer.name == "UDP" and not src_port:
+            src_port, dst_port, protocol = str(f.get("src_port", "")), str(f.get("dst_port", "")), "UDP"
+            udp_len = f.get("length", "")
+            info = f"{src_port} → {dst_port} Len={udp_len}" if udp_len else f"{src_port} → {dst_port}"
+        if layer.name == "DNS":
+            protocol = "DNS"
+            qs = f.get("questions", [])
+            qname = qs[0].get("name", "") if qs else ""
+            rtype = "Response" if f.get("response") else "Query"
+            if src_port == "5353" or dst_port == "5353":
+                protocol = "MDNS"
+                info = f"mDNS {rtype}: {qname}" if qname else f"mDNS {rtype}"
+            else:
+                info = f"{rtype}: {qname}"
+        if layer.name == "HTTP":
+            protocol = "HTTP"
+            info = f.get("start_line", "")
+        if layer.name in ("ICMP", "ICMPv6"):
+            t_val = f.get("type", 0)
+            c_val = f.get("code", 0)
+            icmp_desc = {
+                0: "Echo (ping) reply",
+                8: "Echo (ping) request",
+                3: "Destination unreachable",
+                11: "Time exceeded",
+                133: "Router Solicitation",
+                134: "Router Advertisement",
+                135: "Neighbor Solicitation",
+                136: "Neighbor Advertisement",
+            }.get(t_val, f"Type={t_val}")
+            protocol = "ICMPv6" if (t_val >= 128 or layer.name == "ICMPv6") else "ICMP"
+            if t_val in (0, 8):
+                info = f"{icmp_desc} id=0x{ip_id:04x}"
+            else:
+                info = f"{icmp_desc} (Code={c_val})"
+            ip_id = f.get("id", ip_id)
+        if layer.name == "ARP":
+            protocol = "ARP"
+            src_ip = src_ip or str(f.get("src_ip", ""))
+            dst_ip = dst_ip or str(f.get("dst_ip", ""))
+            if f.get("op") == 2:
+                info = f"{f.get('src_ip', '')} is at {f.get('src_mac', '')}"
+            else:
+                info = f"Who has {f.get('dst_ip', '')}? Tell {f.get('src_ip', '')}"
+        if layer.name == "TLS":
+            protocol = "TLS"
+            info = f"{f.get('version', 'TLS')} {f.get('handshake_type') or f.get('content_type', '')}"
+        if layer.name == "DHCP":
+            protocol = "DHCP"
+            info = f"{f.get('message_type', 'DHCP')} xid={f.get('xid', '')}"
+
+    try:
+        sp_int = int(src_port) if src_port else 0
+        dp_int = int(dst_port) if dst_port else 0
+        if sp_int in _INTERNAL_STREAM_PORTS or dp_int in _INTERNAL_STREAM_PORTS:
+            return None
+    except ValueError:
+        pass
+
+    event: dict[str, Any] = {
+        "type": "packet",
+        "index": index,
+        "timestamp": round(ts, 6),
+        "length": len(raw),
+        "src_ip": src_ip or "",
+        "dst_ip": dst_ip or "",
+        "src_port": src_port,
+        "dst_port": dst_port,
+        "protocol": protocol or "Ethernet",
+        "info": info or "Network packet",
+        "ip_id": ip_id,
+        "tcp_seq": tcp_seq,
+        "tcp_flags": tcp_flags_val,
+        "layer_names": [la.name for la in decoded.layers],
+        "layers": [_layer_dict(la) for la in decoded.layers],
+        "raw_hex": raw.hex(),
+        "fingerprint": f"0x{decoded.fingerprint.value:016X}" if decoded.fingerprint else None,
+    }
+    if sensor_name:
+        event["sensor"] = sensor_name
+    if decoded.dns_entropy is not None:
+        event["dns_entropy"] = round(decoded.dns_entropy, 4)
+        event["dns_exfil_suspect"] = decoded.dns_entropy > 4.2
+    return event
+
+
+def _enqueue_sensor_event(queue: asyncio.Queue, event: dict[str, Any]) -> None:
+    """Push a packet event into a bounded subscriber queue, dropping oldest on overflow."""
+    if queue.full():
+        try:
+            queue.get_nowait()
+        except asyncio.QueueEmpty:
+            pass
+    try:
+        queue.put_nowait(event)
+    except asyncio.QueueFull:
+        pass
+
+
+def _publish_sensor_frame(
+    sensor_id: str,
+    ts: float,
+    raw: bytes,
+    dissector: ProtocolDissector,
+) -> None:
+    """Dissect a raw sensor frame once and fan out to matching SSE subscribers."""
+    targets = set(_sensor_subscribers.get(sensor_id, ())) | set(_sensor_subscribers.get("*", ()))
+    if not targets:
+        return
+    event = _build_stream_packet_event(raw, ts, 0, dissector, sensor_name=sensor_id)
+    if event is None:
+        return
+    for q in targets:
+        _enqueue_sensor_event(q, event)
+
+
+@router.websocket("/ws/sensor")
+async def websocket_sensor(
+    ws: WebSocket,
+    sensor_id: str = Query(default=""),
+    name: str = Query(default="Router Sensor"),
+    iface: str = Query(default="eth0"),
+) -> None:
+    """WebSocket ingestion endpoint for remote packet-capture sensors (Design B).
+
+    Accepts binary batches of packed frames: ``!dI`` (8B double timestamp +
+    4B uint32 frame length) followed by ``raw_bytes``, or JSON control/packet
+    messages.
+    """
+    await ws.accept()
+    remote_ip = ws.client.host if ws.client else "unknown"
+    sid = sensor_id.strip() or f"router-{remote_ip}"
+    dissector = ProtocolDissector()
+
+    with _remote_sensor_lock:
+        _remote_sensors[sid] = {
+            "sensor_id": sid,
+            "name": name,
+            "iface": iface,
+            "remote_ip": remote_ip,
+            "connected_at": time.time(),
+            "last_seen": time.time(),
+            "packets_received": 0,
+        }
+
+    try:
+        while True:
+            msg = await ws.receive()
+            if msg.get("type") == "websocket.disconnect":
+                break
+
+            raw_batch = msg.get("bytes")
+            if raw_batch:
+                offset = 0
+                total_len = len(raw_batch)
+                batch_pkts = 0
+                while offset + 12 <= total_len:
+                    ts, pkt_len = struct.unpack_from("!dI", raw_batch, offset)
+                    offset += 12
+                    if pkt_len == 0 or offset + pkt_len > total_len:
+                        break
+                    raw = raw_batch[offset : offset + pkt_len]
+                    offset += pkt_len
+                    batch_pkts += 1
+                    _publish_sensor_frame(sid, ts, raw, dissector)
+
+                if batch_pkts:
+                    with _remote_sensor_lock:
+                        info = _remote_sensors.get(sid)
+                        if info is not None:
+                            info["packets_received"] += batch_pkts
+                            info["last_seen"] = time.time()
+                continue
+
+            text_payload = msg.get("text")
+            if text_payload:
+                try:
+                    data = json.loads(text_payload)
+                except Exception:
+                    continue
+                mtype = data.get("type")
+                if mtype == "register":
+                    with _remote_sensor_lock:
+                        info = _remote_sensors.get(sid)
+                        if info is not None:
+                            if data.get("name"):
+                                info["name"] = str(data["name"])
+                            if data.get("iface"):
+                                info["iface"] = str(data["iface"])
+                            info["last_seen"] = time.time()
+                elif mtype == "ping":
+                    await ws.send_text(json.dumps({"type": "pong", "ts": time.time()}))
+                elif mtype == "packet" and data.get("raw_hex"):
+                    try:
+                        raw = bytes.fromhex(data["raw_hex"])
+                        ts = float(data.get("timestamp") or time.time())
+                    except Exception:
+                        continue
+                    _publish_sensor_frame(sid, ts, raw, dissector)
+                    with _remote_sensor_lock:
+                        info = _remote_sensors.get(sid)
+                        if info is not None:
+                            info["packets_received"] += 1
+                            info["last_seen"] = time.time()
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        pass
+    finally:
+        with _remote_sensor_lock:
+            _remote_sensors.pop(sid, None)
+
+
 @router.get("/captures/stream")
 async def stream_live(
     iface: str | None = Query(default=None),
     bpf_filter: str = Query(default=""),
 ) -> Any:
-    """SSE endpoint — streams live packets. Client gets a session_id in the
-    first event and calls GET /captures/stream/stop?session_id=... to stop."""
+    """SSE endpoint — streams live packets from either a remote sensor (``sensor:<id>``)
+    or a local NIC. Client gets a session_id in the first event and calls
+    GET /captures/stream/stop?session_id=... to stop."""
     from fastapi.responses import StreamingResponse
 
     dissector = ProtocolDissector()
@@ -721,45 +1021,112 @@ async def stream_live(
     _capture_sessions[session_id] = stop_event
 
     async def event_generator():
-        from backend.e1_capture.live import _pick_interface
+        if iface and iface.startswith("sensor:"):
+            target_sid = iface.split(":", 1)[1].strip()
+            sub_key = "*" if target_sid in ("", "all", "*") else target_sid
+            queue: asyncio.Queue = asyncio.Queue(maxsize=1000)
+            _sensor_subscribers.setdefault(sub_key, set()).add(queue)
+
+            with _remote_sensor_lock:
+                sensor_meta = _remote_sensors.get(target_sid)
+            if sub_key == "*":
+                iface_label = "Remote Sensors (All Connected Routers)"
+            elif sensor_meta:
+                iface_label = f"Remote Sensor: {sensor_meta['name']} ({sensor_meta['iface']})"
+            else:
+                iface_label = f"Remote Sensor: {target_sid} (waiting for connection...)"
+
+            index = 0
+            yield f"data: {json.dumps({'type': 'started', 'interface': iface_label, 'session_id': session_id, 'scapy': True, 'remote': True})}\n\n"
+            try:
+                while not stop_event.is_set():
+                    try:
+                        event = await asyncio.wait_for(queue.get(), timeout=0.5)
+                    except asyncio.TimeoutError:
+                        continue
+                    if stop_event.is_set():
+                        break
+                    out_event = {**event, "index": index}
+                    yield f"data: {json.dumps(out_event)}\n\n"
+                    index += 1
+                    if index % 50 == 0:
+                        yield f"data: {json.dumps({'type': 'heartbeat', 'total': index})}\n\n"
+            finally:
+                subs = _sensor_subscribers.get(sub_key)
+                if subs:
+                    subs.discard(queue)
+                    if not subs:
+                        _sensor_subscribers.pop(sub_key, None)
+                _capture_sessions.pop(session_id, None)
+            return
+
+        from backend.e1_capture.live import _pick_interface, _pick_linux_interface
         selected_iface = None
         iface_str = iface or "auto"
+        use_afpacket = False
 
         use_scapy = _check_sniff_available()
         if use_scapy:
-            try:
-                if iface and iface.lower() not in ("auto", "none", "default"):
-                    selected_iface = _pick_interface(iface)
-                else:
-                    selected_iface = _pick_interface(None)
-                iface_str = str(getattr(selected_iface, 'name', selected_iface))
-            except Exception:
-                use_scapy = False
+            if _AFPACKET_AVAILABLE and not _SCAPY_AVAILABLE:
+                use_afpacket = True
+                selected_iface = _pick_linux_interface(
+                    None if (not iface or iface.lower() in ("auto", "none", "default")) else iface
+                )
+                iface_str = selected_iface
+            elif _SCAPY_AVAILABLE:
+                try:
+                    if iface and iface.lower() not in ("auto", "none", "default"):
+                        selected_iface = _pick_interface(iface)
+                    else:
+                        selected_iface = _pick_interface(None)
+                    iface_str = str(getattr(selected_iface, 'name', selected_iface))
+                except Exception:
+                    if _AFPACKET_AVAILABLE:
+                        use_afpacket = True
+                        selected_iface = _pick_linux_interface(iface)
+                        iface_str = selected_iface
+                    else:
+                        use_scapy = False
 
         index = 0
         yield f"data: {json.dumps({'type':'started','interface': iface_str,'session_id': session_id,'scapy': use_scapy})}\n\n"
 
         if not use_scapy:
-            yield f"data: {json.dumps({'type':'error','message': 'Administrator privileges required for Npcap raw packet capture on Windows. Run terminal as Administrator.'})}\n\n"
+            yield f"data: {json.dumps({'type':'error','message': 'Administrator / root privileges required for live raw packet capture.'})}\n\n"
             while not stop_event.is_set():
                 await asyncio.sleep(0.5)
             return
 
+        af_capturer = AFPacketCapture(iface=selected_iface, timeout=0.25) if use_afpacket else None
         try:
             while not stop_event.is_set():
-                raw_pkts = []
+                raw_items: list[tuple[float, bytes]] = []
                 try:
-                    from scapy.all import sniff
-                    raw_pkts = await asyncio.get_event_loop().run_in_executor(
-                        None,
-                        lambda: sniff(
-                            iface=selected_iface,
-                            count=25,
-                            timeout=0.25,
-                            filter=bpf_filter if bpf_filter else None,
-                            store=True,
+                    if af_capturer is not None:
+                        pkts = await asyncio.get_event_loop().run_in_executor(
+                            None, lambda: af_capturer.capture(count=25)
                         )
-                    )
+                        raw_items = [(p.timestamp, p.raw_bytes) for p in pkts]
+                    else:
+                        from scapy.all import sniff
+                        raw_pkts = await asyncio.get_event_loop().run_in_executor(
+                            None,
+                            lambda: sniff(
+                                iface=selected_iface,
+                                count=25,
+                                timeout=0.25,
+                                filter=bpf_filter if bpf_filter else None,
+                                store=True,
+                            )
+                        )
+                        for sp in raw_pkts:
+                            try:
+                                raw_items.append((
+                                    float(sp.time) if hasattr(sp, "time") else time.time(),
+                                    bytes(sp),
+                                ))
+                            except Exception:
+                                continue
                 except Exception as exc:
                     yield f"data: {json.dumps({'type':'error','message': f'Sniff error on {iface_str}: {exc}'})}\n\n"
                     await asyncio.sleep(1.0)
@@ -768,116 +1135,16 @@ async def stream_live(
                 if stop_event.is_set():
                     break
 
-                if not raw_pkts:
-                    # Real network idle pause — strictly listen to the wire, NO synthetic fallback
+                if not raw_items:
                     await asyncio.sleep(0.05)
                     continue
 
-                for sp in raw_pkts:
+                for ts, raw in raw_items:
                     if stop_event.is_set():
                         break
-                    try:
-                        raw = bytes(sp)
-                        ts = float(sp.time) if hasattr(sp, "time") else time.time()
-                    except Exception:
+                    event = _build_stream_packet_event(raw, ts, index, dissector)
+                    if event is None:
                         continue
-
-                    pkt = Packet(index=index, timestamp=ts, length=len(raw), raw_bytes=raw)
-                    decoded = dissector.dissect_one(pkt)
-
-                    src_ip = dst_ip = src_port = dst_port = protocol = info = ""
-                    ip_id = 0
-                    tcp_seq = None
-                    tcp_flags_val = 0
-                    for layer in decoded.layers:
-                        f = layer.fields
-                        if layer.name in ("IPv4", "IPv6") and not src_ip:
-                            src_ip, dst_ip, protocol = str(f.get("src", "")), str(f.get("dst", "")), layer.name
-                        if layer.name == "IPv4":
-                            ip_id = f.get("id", 0)
-                        if layer.name == "TCP" and not src_port:
-                            src_port, dst_port, protocol = str(f.get("src_port", "")), str(f.get("dst_port", "")), "TCP"
-                            tcp_seq = f.get("seq")
-                            tcp_flags_val = f.get("flags", 0)
-                            info = f"Seq={tcp_seq} [{_tcp_flags(tcp_flags_val)}]"
-                        if layer.name == "UDP" and not src_port:
-                            src_port, dst_port, protocol = str(f.get("src_port", "")), str(f.get("dst_port", "")), "UDP"
-                            udp_len = f.get("length", "")
-                            info = f"{src_port} → {dst_port} Len={udp_len}" if udp_len else f"{src_port} → {dst_port}"
-                        if layer.name == "DNS":
-                            protocol = "DNS"
-                            qs = f.get("questions", [])
-                            qname = qs[0].get("name", "") if qs else ""
-                            rtype = "Response" if f.get("response") else "Query"
-                            if src_port == "5353" or dst_port == "5353":
-                                protocol = "MDNS"
-                                info = f"mDNS {rtype}: {qname}" if qname else f"mDNS {rtype}"
-                            else:
-                                info = f"{'Response' if f.get('response') else 'Query'}: {qname}"
-                        if layer.name == "HTTP":
-                            protocol = "HTTP"
-                            info = f.get("start_line", "")
-                        if layer.name in ("ICMP", "ICMPv6"):
-                            t_val = f.get("type", 0)
-                            c_val = f.get("code", 0)
-                            icmp_desc = {
-                                0: "Echo (ping) reply",
-                                8: "Echo (ping) request",
-                                3: "Destination unreachable",
-                                11: "Time exceeded",
-                                133: "Router Solicitation",
-                                134: "Router Advertisement",
-                                135: "Neighbor Solicitation",
-                                136: "Neighbor Advertisement",
-                            }.get(t_val, f"Type={t_val}")
-                            protocol = "ICMPv6" if (t_val >= 128 or layer.name == "ICMPv6") else "ICMP"
-                            if t_val in (0, 8):
-                                info = f"{icmp_desc} id=0x{ip_id:04x}"
-                            else:
-                                info = f"{icmp_desc} (Code={c_val})"
-                            ip_id = f.get("id", ip_id)
-                        if layer.name == "ARP":
-                            protocol = "ARP"
-                            info = f"Who has {f.get('dst_ip', '')}? Tell {f.get('src_ip', '')}"
-                        if layer.name == "TLS":
-                            protocol = "TLS"
-                            info = f"{f.get('version','TLS')} {f.get('handshake_type') or f.get('content_type','')}"
-                        if layer.name == "DHCP":
-                            protocol = "DHCP"
-                            info = f"{f.get('message_type','DHCP')} xid={f.get('xid','')}"
-
-                    # Filter out internal telemetry / api ports
-                    try:
-                        sp_int = int(src_port) if src_port else 0
-                        dp_int = int(dst_port) if dst_port else 0
-                        if sp_int in (8000, 8001, 8002, 8003, 8004, 9000, 9001, 9002, 5173) or dp_int in (8000, 8001, 8002, 8003, 8004, 9000, 9001, 9002, 5173):
-                            continue
-                    except ValueError:
-                        pass
-
-                    event = {
-                        "type": "packet",
-                        "index": index,
-                        "timestamp": round(ts, 6),
-                        "length": len(raw),
-                        "src_ip": src_ip or "",
-                        "dst_ip": dst_ip or "",
-                        "src_port": src_port,
-                        "dst_port": dst_port,
-                        "protocol": protocol or "Ethernet",
-                        "info": info or "Network packet",
-                        "ip_id": ip_id,
-                        "tcp_seq": tcp_seq,
-                        "tcp_flags": tcp_flags_val,
-                        "layer_names": [l.name for l in decoded.layers],
-                        "layers": [_layer_dict(l) for l in decoded.layers],
-                        "raw_hex": raw.hex(),
-                        "fingerprint": f"0x{decoded.fingerprint.value:016X}" if decoded.fingerprint else None,
-                    }
-                    if decoded.dns_entropy is not None:
-                        event["dns_entropy"] = round(decoded.dns_entropy, 4)
-                        event["dns_exfil_suspect"] = decoded.dns_entropy > 4.2
-
                     yield f"data: {json.dumps(event)}\n\n"
                     index += 1
 
@@ -885,7 +1152,8 @@ async def stream_live(
                     yield f"data: {json.dumps({'type':'heartbeat','total': index})}\n\n"
 
         finally:
-            # Clean up session cleanly
+            if af_capturer is not None:
+                af_capturer.close()
             _capture_sessions.pop(session_id, None)
 
     return StreamingResponse(

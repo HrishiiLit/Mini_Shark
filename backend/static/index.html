@@ -707,6 +707,7 @@ tr.packet-marked { background: var(--c-marked) !important; }
 
   // --- Wireshark Packet Table Rendering ---
   function renderPacketRow(p) {
+    const isAtBottom = tableScroll.scrollHeight - tableScroll.clientHeight <= tableScroll.scrollTop + 80;
     const isMarked = markedPacketIds.has(p.id);
     const tr = document.createElement('tr');
     tr.id = `pkt-${p.id}`;
@@ -727,9 +728,11 @@ tr.packet-marked { background: var(--c-marked) !important; }
     `;
 
     packetListBody.appendChild(tr);
+    if (packetListBody.children.length > 2500) {
+      packetListBody.removeChild(packetListBody.firstElementChild);
+    }
 
     // Auto-scroll if near bottom
-    const isAtBottom = tableScroll.scrollHeight - tableScroll.clientHeight <= tableScroll.scrollTop + 50;
     if (isAtBottom) {
       tableScroll.scrollTop = tableScroll.scrollHeight;
     }
@@ -1930,37 +1933,62 @@ tr.packet-marked { background: var(--c-marked) !important; }
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
 
-  // Load real network interfaces from backend
+  let userSelectedIface = sessionStorage.getItem('minishark_iface') || '';
+
+  // Load real network interfaces (and connected remote Router sensors) from backend
   async function loadInterfaces() {
+    const sel = $('ifaceSelect');
+    const prevValue = sel.value;
     try {
       const res = await fetch('/interfaces');
       if (res.ok) {
         const ifaces = await res.json();
-        const sel = $('ifaceSelect');
         if (Array.isArray(ifaces) && ifaces.length > 0) {
           sel.innerHTML = '';
+          let foundUser = false;
+          let foundPrev = false;
+          let firstSensor = '';
           for (const ifc of ifaces) {
             const opt = document.createElement('option');
             opt.value = ifc.name;
             opt.textContent = ifc.description || ifc.name;
+            if (ifc.name === userSelectedIface) foundUser = true;
+            if (ifc.name === prevValue) foundPrev = true;
+            if (!firstSensor && ifc.name.startsWith('sensor:')) firstSensor = ifc.name;
             sel.appendChild(opt);
+          }
+          if (foundUser) {
+            sel.value = userSelectedIface;
+          } else if (firstSensor) {
+            sel.value = firstSensor;
+          } else if (foundPrev) {
+            sel.value = prevValue;
+          }
+          if (!capturing && sel.value) {
+            $('statIface').textContent = sel.value;
           }
         }
       }
     } catch (e) {}
-
-    const sel = $('ifaceSelect');
-    sel.onchange = function() {
-      const selected = this.value;
-      $('statIface').textContent = selected;
-      if (capturing) {
-        window.restartCapture();
-      } else {
-        $('statusText').textContent = `Ready · Interface: ${selected} · Click ▶ Start`;
-      }
-    };
   }
+
+  const ifaceSel = $('ifaceSelect');
+  ifaceSel.onfocus = () => loadInterfaces();
+  ifaceSel.onchange = function() {
+    const selected = this.value;
+    userSelectedIface = selected;
+    sessionStorage.setItem('minishark_iface', selected);
+    $('statIface').textContent = selected;
+    if (capturing) {
+      window.restartCapture();
+    } else {
+      $('statusText').textContent = `Ready · Interface: ${selected} · Click ▶ Start`;
+    }
+  };
   loadInterfaces();
+  setInterval(() => {
+    if (!capturing) loadInterfaces();
+  }, 5000);
 
   // Draggable horizontal splitter between packet table & details/hex panes
   (function initSplitter() {
