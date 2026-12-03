@@ -84,8 +84,11 @@ pip install -r requirements.txt
 
 # Start Universal Launcher (FastAPI :8001 + E3 Hub :9000 + Dashboard)
 python run_minishark.py
+# Or on Windows with automatic UAC elevation & portproxy cleanup:
+.\run_as_admin.bat
 ```
-* **Frontend & Wireshark UI:** [http://localhost:8001/](http://localhost:8001/)
+* `run_minishark.py` automatically requests Windows UAC Administrator elevation for Npcap live wire capture (bypass with `--no-elevate`) and automatically falls back to free TCP ports if `8001` or `9000` are already in use.
+* **Frontend & Wireshark UI:** [http://localhost:8001/](http://localhost:8001/) (starts idle without auto-capturing; select an interface or connected remote sensor and click **▶ Start**)
 * **3D Distributed Observatory:** [http://localhost:8001/dashboard](http://localhost:8001/dashboard)
 * **Interactive OpenAPI Docs:** [http://localhost:8001/docs](http://localhost:8001/docs)
 
@@ -125,6 +128,19 @@ For physical laboratory testing across 4 laptops:
 
 *For the complete step-by-step physical lab runbook, see [`docs/four_laptop_deployment_guide.md`](docs/four_laptop_deployment_guide.md).*
 
+### 4. Design B: Remote Router Tap & Full-Frame Live Dissection
+For single-subnet or multi-NIC VM/lab deployments where you want full Wireshark L2–L7 dissection on the central hub without installing probes on every client:
+* **Server Hub (Linux):**
+  ```bash
+  ./scripts/start_server_design_b.sh
+  ```
+  *(Starts the target `traffic_receiver.py` on `:8080`/`:9500` and FastAPI backend on `:8001` with `cap_net_raw,cap_net_admin` capabilities).*
+* **Router Tap VM (Linux):**
+  ```bash
+  sudo ./scripts/start_router_design_b.sh <IFACE> <SERVER_IP> <CLIENT_IPS>
+  ```
+  *(Enables L3 forwarding, runs `arp_spoof.py` for transparent single-subnet L2 interception, and launches `router_sensor.py --dedup` streaming batched raw Ethernet frames over WebSocket `/ws/sensor` to `:8001`, where the UI auto-selects `sensor:<id>`).*
+
 ---
 
 ## Bandwidth & Telemetry Efficiency
@@ -141,10 +157,15 @@ Mini-Shark does not mirror full packets across the network (unlike ERSPAN/GRE). 
 
 | Script | Purpose | Operating System |
 | :--- | :--- | :--- |
-| [`run_minishark.py`](run_minishark.py) | Universal one-laptop launcher (Backend, E3 Hub, Dashboard). | Cross-platform |
+| [`run_minishark.py`](run_minishark.py) | Universal one-laptop launcher (Backend, E3 Hub, Dashboard, UAC auto-elevation, free-port fallback). | Cross-platform |
+| [`run_as_admin.bat`](run_as_admin.bat) / [`.ps1`](run_as_admin.ps1) | Windows Administrator launcher clearing conflicting `portproxy` rules before starting `run_minishark.py`. | Windows |
 | [`live_demo.py`](live_demo.py) | Terminal live Wi-Fi capture, dissection, and Shannon entropy demo. | Windows / Linux |
-| [`run_probe.py`](run_probe.py) | Standalone probe CLI (supports `--role client`, `router`, `server`). | Linux (AF_PACKET) / Windows (Npcap) |
+| [`run_probe.py`](run_probe.py) | Standalone Mode 2 probe CLI (supports `--role client`, `router`, `server`). | Linux (AF_PACKET) / Windows (Npcap) |
 | [`run_probe.sh`](run_probe.sh) / [`.bat`](run_probe.bat) | Zero-install wrappers to launch edge probes. | Linux / Windows |
+| [`router_sensor.py`](router_sensor.py) | Design B remote router sensor streaming batched raw frames over `WS /ws/sensor` with multi-NIC deduplication. | Linux (AF_PACKET) / Windows (Npcap) |
+| [`arp_spoof.py`](arp_spoof.py) | Pure `AF_PACKET` L2 ARP spoofer for single-subnet router interception without client route changes. | Linux |
+| [`scripts/start_server_design_b.sh`](scripts/start_server_design_b.sh) | Launches Design B Server Hub (`traffic_receiver.py` + FastAPI `:8001`). | Linux |
+| [`scripts/start_router_design_b.sh`](scripts/start_router_design_b.sh) | Enables L3 forwarding/NAT and starts `arp_spoof.py` + `router_sensor.py --dedup`. | Linux |
 | [`start_server.sh`](start_server.sh) / [`stop_server.sh`](stop_server.sh) | All-in-one runner and teardown for the Central Server Hub. | Linux |
 | [`start_router.sh`](start_router.sh) / [`.bat`](start_router.bat) / [`.ps1`](start_router.ps1) | Intermediate router runner with fault injection benches. | Linux / Windows |
 | [`start_client_linux.sh`](start_client_linux.sh) | Client 1 runner with automated traffic generators. | Linux |

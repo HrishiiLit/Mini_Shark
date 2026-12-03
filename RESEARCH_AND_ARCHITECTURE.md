@@ -64,7 +64,7 @@ Raw Packet Frame (14 + 20 + 20 + Payload bytes):
   * **UDP:** Source Port, Destination Port, Length, Checksum.
   * **ICMP / ICMPv6:** Type, Code, Checksum, Identifier, Sequence Number (Echo Request `8`, Echo Reply `0`).
 * **Layer 7 (Application):**
-  * **DNS (UDP/TCP 53):** Transaction ID, Flags (QR, Opcode, AA, TC, RD, RA, RCODE), QDCount, ANCount, recursive label decompression (`0xC0` pointer jumps).
+  * **DNS / mDNS (UDP/TCP 53, 5353):** Transaction ID, Flags (QR, Opcode, AA, TC, RD, RA, RCODE), QDCount, ANCount, recursive label decompression (`0xC0` pointer jumps).
   * **HTTP/1.x (TCP 80, 8080, 8000):** Request/Status line parsing, HTTP Method (`GET`, `POST`, `PUT`, `DELETE`), Request URI, HTTP Version, Headers map, Content-Length.
   * **TLS (TCP 443):** Handshake Content Type (`0x16`), Handshake Type (`0x01` Client Hello), TLS Version (`0x0303`), SNI (*Server Name Indication*) extension extraction.
 

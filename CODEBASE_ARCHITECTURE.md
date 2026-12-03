@@ -99,7 +99,8 @@ Mini_Shark/
 ├── RESEARCH_AND_ARCHITECTURE.md   # Research blueprint, DPI specifications, and mathematical foundations
 │
 ├── Root Runners & Demonstrations/
-│   ├── run_minishark.py           # Universal one-laptop launcher (API :8001 + E3 :9000 + browser)
+│   ├── run_minishark.py           # Universal one-laptop launcher (API :8001 + E3 :9000 + browser, UAC auto-elevation, free-port fallback)
+│   ├── run_as_admin.bat / .ps1    # Windows Administrator launcher clearing conflicting portproxy rules on 8001/9000
 │   ├── live_demo.py               # Live Wi-Fi sniffer and dissection terminal demo
 │   ├── run_e3_server.py           # Standalone CLI runner for the E3 Correlation Hub
 │   ├── benchmark_e3.py            # High-throughput synthetic benchmark for E3 correlation engine
@@ -110,10 +111,12 @@ Mini_Shark/
 │   ├── demo_e3.py                 # Terminal demo for real-time out-of-order stream correlation
 │   └── run.sh                     # Automated shell launcher (venv setup, pip install, uvicorn run)
 │
-├── Distributed Testbed Scripts/
-│   ├── run_probe.py               # High-throughput probe agent (client, router, server roles)
+├── Distributed Testbed & Design B Scripts/
+│   ├── run_probe.py               # High-throughput Mode 2 probe agent (client, router, server roles)
 │   ├── run_probe.sh               # Zero-dependency Linux/macOS probe launcher wrapper
 │   ├── run_probe.bat              # Zero-dependency Windows probe launcher wrapper
+│   ├── router_sensor.py           # Design B remote router sensor (streams batched raw frames over WS /ws/sensor with BLAKE2b dedup)
+│   ├── arp_spoof.py               # Pure AF_PACKET L2 ARP spoofer for single-subnet router interception
 │   ├── start_server.sh            # Linux central hub runner (API + E3 + Vite UI + local probe 2)
 │   ├── stop_server.sh             # Graceful process teardown script for background server jobs
 │   ├── start_router.sh            # Linux intermediate router runner with L3 forwarding
@@ -131,6 +134,8 @@ Mini_Shark/
 │   ├── setup_router.sh            # Pure L3 Linux router setup with tc netem drop/delay injection
 │   ├── setup_server_network.sh    # Linux server firewall and return route configurator
 │   ├── setup_windows_router.ps1   # Windows PowerShell routing and packet forwarding configuration
+│   ├── start_router_design_b.sh   # Design B router startup (L3 forwarding, MASQUERADE, arp_spoof.py, router_sensor.py)
+│   ├── start_server_design_b.sh   # Design B server startup (traffic_receiver.py + FastAPI :8001)
 │   ├── traffic_generator.py       # Multi-mode traffic generator (HTTP, UDP stream, TCP burst, DNS)
 │   └── traffic_receiver.py       # Lightweight HTTP/UDP destination sink for client-to-client tests
 │
@@ -266,13 +271,13 @@ Mini_Shark/
 ### 4.2. Engine E1: Capture & Ingestion (`backend/e1_capture/`)
 * **`engine.py` (`CaptureEngine`)**: Parses offline PCAP and PCAPNG files using `dpkt` (with graceful fallback). Extracts epoch timestamps with microsecond or nanosecond precision and streams `Packet` instances.
 * **`live.py` (`AFPacketCapture` / `LiveCapture`)**:
-  - On Linux: Allocates a raw network socket using `socket(AF_PACKET, SOCK_RAW, htons(ETH_P_ALL))`. Zero dependencies, kernel-level timestamping, minimal CPU overhead.
-  - On Windows: Uses Scapy bound to Npcap kernel driver (`\Device\NPF_{GUID}`) in promiscuous mode.
+  - On Linux: Allocates a raw network socket using `socket(AF_PACKET, SOCK_RAW, htons(ETH_P_ALL))`. Zero dependencies, kernel-level timestamping, minimal CPU overhead, plus `_linux_interfaces()` and `_pick_linux_interface()` interface discovery.
+  - On Windows: Uses Scapy bound to Npcap kernel driver (`\Device\NPF_{GUID}`) in promiscuous mode, with 5-pass friendly/GUID/description matching and caching in `_pick_interface()`.
   - Automatic loop avoidance: Automatically filters out probe control traffic directed to port `9000` or local SSH/Vite ports.
 
 ### 4.3. Engine E2: Dissection & Fingerprinting (`backend/e2_dissection/`)
 * **`engine.py` (`ProtocolDissector`)**: Iterates through protocol headers using `_walk()`. For each layer, records field values and exact byte spans `(start_offset, length)` for UI highlighting.
-* **`protocols.py`**: Dissectors for Ethernet II, 802.1Q VLAN, ARP, IPv4, IPv6, TCP, UDP, ICMP, DNS, HTTP/1.x, and TLS ClientHello.
+* **`protocols.py`**: Dissectors for Ethernet II, 802.1Q VLAN, ARP, IPv4, IPv6, TCP, UDP, ICMP, DNS (ports `53` and `5353` mDNS), HTTP/1.x, TLS ClientHello, and DHCP.
 * **Path-Invariant Hashing**: Extracts `ip.src`, `ip.dst`, `ip.proto`, `ip.id`, `tcp.seq`, `tcp.ack`, and payload prefix while strictly excluding mutable fields (TTL, IP header checksum, MAC addresses, TCP/UDP checksums). Hashes the canonical byte representation with BLAKE2b (8-byte output).
 * **Shannon Entropy**: Calculates $H(X) = -\sum p(x) \log_2 p(x)$ across DNS query strings to catch base64/hex-encoded data exfiltration tunnels.
 
@@ -292,9 +297,11 @@ Mini_Shark/
   3. `rule_app_freeze`: Detects connection stalls where packets flow but the remote peer ceases acknowledgments.
   4. `rule_dns_exfil`: Triggers when DNS subdomain Shannon entropy exceeds 4.2 bits.
 
-### 4.6. API & Probe Client (`backend/api/` & `backend/probe/`)
-* **`backend/api/routes.py`**: Exposes FastAPI endpoints for captures, inspector data, flows, statistics, live capture streaming, probe connection statuses, and `/ws/live` WebSocket push notifications.
-* **`backend/probe/client.py` (`TelemetryClient`)**: Handles resilient probe-to-hub communication, including 16-byte connection preambles, 24-byte record packing, automatic reconnection with backoff, zero Nagle delays (`TCP_NODELAY = 1`), and idle heartbeat transmission.
+### 4.6. API, Probe Client & Design B Remote Sensor (`backend/api/`, `backend/probe/`, `router_sensor.py`)
+* **`backend/api/routes.py`**: Exposes FastAPI endpoints for captures, inspector data, flows, statistics, live capture SSE streaming (`/captures/stream` for local NICs or `sensor:<id>` / `sensor:all`), `/interfaces`, `/sensors`, `/ws/sensor` (Design B remote sensor ingestion), probe connection statuses, and `/ws/live` WebSocket push notifications.
+* **`backend/probe/client.py` (`TelemetryClient`)**: Handles resilient Mode 2 probe-to-hub communication, including 16-byte connection preambles, 24-byte record packing, automatic reconnection with backoff, zero Nagle delays (`TCP_NODELAY = 1`), and idle heartbeat transmission.
+* **`router_sensor.py` & `arp_spoof.py` (Design B)**: `router_sensor.py` taps one or more router NICs, deduplicates identical L3/L4 packets across a 50 ms BLAKE2b window (`--dedup`), and streams `!dI` + raw Ethernet frame batches (up to 32 frames / 25 ms) over a stdlib RFC 6455 WebSocket to `/ws/sensor` for full server-side E2 dissection and UI display. `arp_spoof.py` provides single-subnet L2 interception between clients and the server without altering client routing configs.
+* **`backend/static/index.html`**: Standalone 3-pane Wireshark fallback UI served at `/`. Starts idle (no auto-capture on page load), polls `/interfaces` every 5 s, auto-selects connected `sensor:*` sources when available (persisting user selection in `sessionStorage`), and caps rendered rows at 2,500.
 
 ---
 
