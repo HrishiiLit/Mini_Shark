@@ -3,7 +3,8 @@
 This document is the authoritative specification for all external network interfaces of the Mini-Shark diagnostic system:
 * **HTTP REST API (Default Port: `8001`):** Wireshark-parity packet inspection, display filter queries, capture session management, edge probe status, correlation telemetry queries, and diagnostic alerts.
 * **WebSocket Live Stream (Default Port: `8001` at `/ws/live`):** Persistent full-duplex stream pushing 1-second metric snapshots, live correlation events, and real-time diagnostic alerts.
-* **Server-Sent Events (SSE) Stream (Default Port: `8001` at `/captures/stream`):** Real-time chunked stream of live wire packets.
+* **WebSocket Remote Sensor Ingestion (Default Port: `8001` at `/ws/sensor`):** Design B ingestion endpoint receiving batched raw Ethernet frames (`!dI` header + frame bytes) from remote router sensors (`router_sensor.py`) for full E2 dissection.
+* **Server-Sent Events (SSE) Stream (Default Port: `8001` at `/captures/stream`):** Real-time chunked stream of live wire packets from local NICs or connected remote sensors (`sensor:<id>` / `sensor:all`).
 * **Raw TCP Telemetry Ingestion (Default Port: `9000`):** Binary streaming protocol for distributed edge probes exchanging 16-byte preambles and fixed 24-byte telemetry records.
 
 ---
@@ -313,19 +314,53 @@ Returns all supported filterable field identifiers.
 
 ---
 
-## 5. Live Capture & Real-Time Streams
+## 5. Live Capture, Remote Sensors & Real-Time Streams
 
 ### `GET /interfaces`
-Lists all available local network adapters for live capture.
+Lists all available capture sources in priority order: `auto`, connected remote router sensors (`sensor:<id>` and `sensor:all` when multiple sensors are active), and discovered local network adapters (Windows Npcap or Linux `AF_PACKET`).
 * **Method:** `GET`
 * **Path:** `/interfaces`
 * **Response 200 OK:**
 ```json
 [
-  { "name": "\\Device\\NPF_{GUID} (Wi-Fi)", "description": "Intel(R) Wi-Fi 6 AX201 160MHz" },
-  { "name": "\\Device\\NPF_{GUID} (Ethernet)", "description": "Realtek Gaming GbE Family Controller" }
+  { "name": "auto", "description": "Auto (Default Active NIC)" },
+  { "name": "sensor:router", "description": "Remote Sensor: Router-VM (192.168.130.130 · ens33)" },
+  { "name": "Wi-Fi", "description": "Wi-Fi (Intel(R) Wi-Fi 6 AX201 160MHz)" },
+  { "name": "ens33", "description": "ens33 (Linux AF_PACKET)" }
 ]
 ```
+
+### `GET /sensors`
+Lists all active Design B remote packet-capture sensors currently connected to `/ws/sensor`.
+* **Method:** `GET`
+* **Path:** `/sensors`
+* **Response 200 OK:**
+```json
+{
+  "count": 1,
+  "sensors": [
+    {
+      "sensor_id": "router",
+      "name": "Router-VM",
+      "iface": "ens33",
+      "remote_ip": "192.168.130.130",
+      "connected_at": 1732418000.12,
+      "last_seen": 1732418045.88,
+      "packets_received": 1420
+    }
+  ]
+}
+```
+
+### `WS /ws/sensor` (Design B Remote Sensor Ingestion)
+WebSocket ingestion endpoint for remote packet-capture sensors (`router_sensor.py`).
+* **Endpoint:** `ws://<SERVER_IP>:8001/ws/sensor?sensor_id=<id>&name=<label>&iface=<nic>`
+* **Inbound Frame Formats:**
+  * **Binary batches (preferred):** Concatenated records where each frame is packed as `!dI` (`float64` timestamp in epoch seconds + `uint32` frame length `N`) followed immediately by `N` raw Ethernet bytes. Frames are dissected once via E2 and fanned out to SSE `/captures/stream?iface=sensor:<id>` subscribers (excluding internal control ports `8000–8004`, `9000–9002`, and `5173`).
+  * **JSON control/packet messages:**
+    * `{"type": "register", "sensor_id": "router", "name": "Router-VM", "iface": "ens33"}`
+    * `{"type": "ping"}` → server replies `{"type": "pong", "ts": ...}`
+    * `{"type": "packet", "raw_hex": "...", "timestamp": 1732418000.12}`
 
 ### `GET /captures/live`
 Executes an active live packet capture session for `timeout` seconds.
@@ -334,26 +369,30 @@ Executes an active live packet capture session for `timeout` seconds.
 * **Response 200 OK:** Full capture summary with extracted fingerprints, Shannon entropy values, and diagnostic alerts.
 
 ### `GET /captures/stream` (SSE Live Wire Stream)
-Server-Sent Events (SSE) stream pushing live packets in real-time as they cross the wire.
+Server-Sent Events (SSE) stream pushing live packets in real-time from either a connected remote sensor (`iface=sensor:<id>` or `iface=sensor:all`) or a local NIC (`AFPacketCapture` on Linux / Scapy + Npcap on Windows).
 * **Method:** `GET`
 * **Path:** `/captures/stream?iface=auto&bpf_filter=tcp`
 * **Media Type:** `text/event-stream`
 * **Event Structure:**
   * First Event:
     ```json
-    data: {"type": "started", "interface": "Wi-Fi", "session_id": "c7a8b3d1-..."}
+    data: {"type": "started", "interface": "Wi-Fi", "session_id": "c7a8b3d1-...", "scapy": true}
     ```
+    *(When streaming from a remote sensor, includes `"remote": true`. If local capture lacks Administrator/root privileges, emits `{"type": "error", "message": "..."}` rather than synthetic fallback packets.)*
   * Subsequent Events:
     ```json
     data: {
       "type": "packet",
       "index": 12,
       "timestamp": 1732418005.124,
-      "src": "192.168.1.15",
-      "dst": "192.168.1.16",
+      "src_ip": "192.168.1.15",
+      "dst_ip": "192.168.1.16",
+      "src_port": "54210",
+      "dst_port": "8000",
       "protocol": "TCP",
       "length": 1420,
       "info": "Seq=10001 [ACK]",
+      "sensor": "router",
       "fingerprint": "0x8F3A2B194E5C0D1A"
     }
     ```

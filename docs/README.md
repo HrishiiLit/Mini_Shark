@@ -63,12 +63,13 @@ Client PCs (Link 1 Subnet)                Intermediate Router               Cent
 
 | Component | Technology | Default Port / Target |
 | :--- | :--- | :--- |
-| **Edge Probes** | Python 3.10+ (`AF_PACKET` on Linux; `scapy` + Npcap on Windows) | `run_probe.py` / `run_probe.sh` / `run_probe.bat` |
+| **Edge Probes (Mode 2)** | Python 3.10+ (`AF_PACKET` on Linux; `scapy` + Npcap on Windows) | `run_probe.py` / `run_probe.sh` / `run_probe.bat` |
+| **Remote Router Sensor (Design B)** | Stdlib RFC 6455 WS client + `AF_PACKET` / Npcap (`!dI` raw batches) + L2 ARP spoofer | `router_sensor.py` + `arp_spoof.py` $\to$ `WS /ws/sensor` (`:8001`) |
 | **Telemetry Transport** | Raw TCP socket, `16 B` `MSHK` preamble + `24 B` wire records | **TCP `9000`** |
-| **Central Backend API** | FastAPI + Uvicorn (REST, SSE `/captures/stream`, WebSocket `/ws/live`) | **HTTP / WS `8001`** |
+| **Central Backend API** | FastAPI + Uvicorn (REST, SSE `/captures/stream`, WebSocket `/ws/live` & `/ws/sensor`) | **HTTP / WS `8001`** |
 | **Database Store** | SQLite in Write-Ahead Logging (`PRAGMA journal_mode = WAL`) | `mini_shark.db` |
-| **Observatory Frontend** | React 19 + TypeScript + Vite + Tailwind + Zustand + Three.js | **HTTP `5173`** (`frontend/`) |
-| **Router Harness** | Pure L3 IP forwarding (`ip_forward=1`) + `tc netem` / PowerShell NetEm | `scripts/setup_router.sh` / `start_router.ps1` |
+| **Observatory Frontend** | React 19 + TypeScript + Vite + Tailwind + Zustand + Three.js (plus standalone `/` fallback UI) | **HTTP `5173`** (`frontend/`) |
+| **Router Harness** | Pure L3 IP forwarding (`ip_forward=1`) + `tc netem` / PowerShell NetEm / Design B tap | `scripts/setup_router.sh` / `start_router.ps1` / `start_router_design_b.sh` |
 
 ---
 
@@ -85,7 +86,8 @@ Mini_Shark/
 ├── project_spec.txt           # Academic curriculum specifications
 │
 ├── Root Runners & Demos:
-│   ├── run_minishark.py       # Universal one-laptop launcher
+│   ├── run_minishark.py       # Universal one-laptop launcher (UAC elevation + free-port fallback)
+│   ├── run_as_admin.bat / .ps1# Windows Administrator launcher clearing conflicting portproxy rules
 │   ├── live_demo.py           # Live Wi-Fi sniffer and dissection terminal demo
 │   ├── run_e3_server.py       # Standalone E3 TCP correlation hub CLI
 │   ├── benchmark_e3.py        # High-throughput synthetic benchmark suite
@@ -93,14 +95,17 @@ Mini_Shark/
 │   ├── populate_demo_data.py  # SQLite telemetry seed script
 │   └── query_demo.py          # Display filter CLI query demo
 │
-├── Distributed Testbed Scripts:
+├── Distributed Testbed & Design B Scripts:
 │   ├── run_probe.py           # Live edge capture probe CLI
 │   ├── run_probe.sh / .bat    # Zero-install probe wrappers
+│   ├── router_sensor.py       # Design B remote router sensor (streams raw frames to WS /ws/sensor)
+│   ├── arp_spoof.py           # Single-subnet AF_PACKET L2 ARP spoofer for router tap interception
 │   ├── start_server.sh        # Linux central server hub runner
 │   ├── stop_server.sh         # Server teardown script
 │   ├── start_router.sh / .bat / .ps1 # Router runner and fault injection
 │   ├── start_client_linux.sh  # Linux client runner
-│   └── start_client_windows.bat / .ps1 # Windows client runner
+│   ├── start_client_windows.bat / .ps1 # Windows client runner
+│   └── scripts/start_*_design_b.sh # Design B router & server startup helpers
 │
 ├── backend/                   # Core Python engines (E1–E4) and FastAPI service
 ├── frontend/                  # React + Three.js dashboard

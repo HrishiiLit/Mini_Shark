@@ -115,6 +115,16 @@ Streamed continuously for each captured packet:
 * **Transport:** Nagle disabled (`TCP_NODELAY = 1`) to eliminate delayed-ACK buffering.
 * **Keepalive:** Heartbeat packet (`type_flags = 0x13`, all other fields 0) transmitted if idle for $> 5$ seconds.
 
+### 4.3. Design B Remote Sensor Raw Frame Batch (`!dI` over `WS /ws/sensor`)
+* **Implemented in:** [`router_sensor.py`](../router_sensor.py) and [`backend/api/routes.py`](../backend/api/routes.py) (`websocket_sensor`).
+* Used when the central hub performs full L2–L7 Wireshark dissection on traffic captured by a remote router tap (`router_sensor.py`) rather than 24-byte Mode 2 summaries:
+  * **Per-frame binary header (12 bytes, struct `!dI`):**
+    * `0..7` (8 B): Capture timestamp in epoch seconds (`float64` / IEEE 754 double).
+    * `8..11` (4 B): Raw Ethernet frame length $N$ (`uint32`).
+    * `12..(12+N-1)` ($N$ B): Full raw wire frame bytes.
+  * **Batching & Transport:** Up to **32 frames** or **`25 ms`** flush interval sent as a single masked RFC 6455 WebSocket binary frame over TCP with `TCP_NODELAY = 1`.
+  * **Deduplication (`--dedup`):** Hashes IPv4/IPv6 invariant headers + L4 payload prefix (excluding MACs, TTL, and IP checksum) with BLAKE2b-64 over a **`50 ms`** sliding window so packets observed across multiple router NICs or ARP-spoofed hairpins are emitted once.
+
 ---
 
 ## 5. CorrelationRecord (E3 → E4)

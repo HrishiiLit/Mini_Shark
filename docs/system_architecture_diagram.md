@@ -190,3 +190,25 @@ stateDiagram-v2
                                                  │                   │
        └────────────────── Telemetry Plane (TCP :9000) ──────────────┘
 ```
+
+---
+
+## 6. Design B: Remote Router Tap & Full-Frame Streaming (`/ws/sensor`)
+
+When full L2–L7 Wireshark dissection is desired from a single central router tap without installing edge probes on every client, **Design B** pairs optional single-subnet L2 ARP interception (`arp_spoof.py`) with `router_sensor.py` streaming batched raw Ethernet frames over WebSocket `/ws/sensor` (`:8001`):
+
+```mermaid
+flowchart LR
+    classDef client fill:#EFF6FF,stroke:#3B82F6,stroke-width:2px,color:#1E3A8A;
+    classDef router fill:#FEF3C7,stroke:#D97706,stroke-width:2px,color:#92400E;
+    classDef hub fill:#F5F3FF,stroke:#7C3AED,stroke-width:2px,color:#5B21B6;
+
+    C["Client VM(s)\n(No Probe Needed)"]:::client
+    R["Router VM\nL3 Forward + arp_spoof.py\nrouter_sensor.py (--dedup, 50ms BLAKE2b)"]:::router
+    S["Server Hub (:8001)\nWS /ws/sensor -> E2 Dissector\n-> SSE /captures/stream?iface=sensor:router"]:::hub
+    UI["Wireshark Live UI (/)\nAuto-selects sensor:router"]:::hub
+
+    C <-- "L2/L3 Traffic (ARP-redirected or Routed)" --> R
+    R == "!dI Raw Frame Batches (32 pkts / 25ms) over WS /ws/sensor" ==> S
+    S -- "SSE Dissected Packet Events" --> UI
+```
