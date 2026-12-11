@@ -1,9 +1,5 @@
 # Mini-Shark — Network Traffic Monitoring, Protocol Analysis & Multi-Point Latency Tracing
 
-[![CI](https://github.com/Janaki1711/Minyaa/actions/workflows/ci.yml/badge.svg)](https://github.com/Janaki1711/Minyaa/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/pytest-passing-brightgreen.svg)](tests/)
-[![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
-
 **Course project:** Network Traffic Monitoring & Protocol Analysis Mini-Project (`23ECNP301`)
 **Department:** Computer Science & Engineering (Artificial Intelligence), KLE Technological University
 **Team 07** · Guide: **Prof. Pooja Shettar** · Academic year 2026–2027
@@ -13,22 +9,6 @@ it follows the **same packet** as it crosses several machines (client → router
 one-way delay, and tells you **on which link** a packet was lost.
 
 ---
-
-## Contents
-1. [What it does](#1-what-it-does)
-2. [Team and engines](#2-team-and-engines)
-3. [Architecture](#3-architecture)
-4. [The four engines in detail](#4-the-four-engines-in-detail)
-5. [Subject concepts involved](#5-subject-concepts-involved)
-6. [Tech stack](#6-tech-stack)
-7. [Workflows](#7-workflows)
-8. [Getting started](#8-getting-started)
-9. [The VM lab (2 clients, router, server)](#9-the-vm-lab-2-clients-router-server)
-10. [API reference (summary)](#10-api-reference-summary)
-11. [Testing](#11-testing)
-12. [Implementation plan](#12-implementation-plan)
-13. [Repository layout](#13-repository-layout)
-14. [Known limitations](#14-known-limitations)
 
 ---
 
@@ -333,10 +313,6 @@ diagnostics and the API. The E1 PCAP tests need `dpkt` installed.
 | 7 | Lab deployment: router sensor, ARP spoofing, 3-hop drop localisation | ✅ Done |
 | 8 | Hardening: probe filter language, heartbeat/ICMP separation, retransmission FIFO, router-duplicate & slow-client handling, per-client health, alert de-duplication, clock-skew exclusion, schema v3 | ✅ Done |
 | 9 | Second client on a routed subnet (VMnet2) + 4-VM launcher | ✅ Done |
-| 10 | Clock synchronisation inside the lab (chrony, server as time source) for sub-ms delay accuracy | ⏳ Next |
-| 11 | Auto-start Mini-Shark on server boot (systemd service) | ⏳ Planned |
-| 12 | "Last 60 s" live view (rate, loss, delay chart) and per-client alerts | ⏳ Planned |
-| 13 | Align the optional React UI with the live API (no placeholder fields) | ⏳ Planned |
 
 ---
 
