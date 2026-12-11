@@ -10,8 +10,6 @@ one-way delay, and tells you **on which link** a packet was lost.
 
 ---
 
----
-
 ## 1. What it does
 
 | Mode | Purpose | Example question it answers |
@@ -175,23 +173,109 @@ the offline pipeline ([`backend/pipeline.py`](backend/pipeline.py)), the REST/We
 
 ## 6. Tech stack
 
-| Layer | Technology |
-|---|---|
-| Language | Python 3.10+ |
-| Capture | Linux `AF_PACKET` raw sockets (stdlib), Scapy + Npcap (Windows), `dpkt` (PCAPNG) |
-| Hashing | `hashlib.blake2b` |
-| Concurrency | `asyncio`, `threading` |
-| API server | FastAPI + Uvicorn (REST, SSE, WebSocket) |
-| Storage | SQLite 3 (WAL) |
-| Web UI | Single-file HTML/CSS/vanilla JavaScript ([`backend/static/index.html`](backend/static/index.html)), Inter + JetBrains Mono fonts |
-| Optional UI | React 19 + Vite + Three.js + Zustand 3-D topology ([`frontend/`](frontend/)) |
-| Lab | VMware Workstation, Ubuntu 22.04 VMs, NetworkManager (`nmcli`), `iptables`, `tc netem` |
-| Automation | Paramiko (SSH) in [`scripts/launch_3vm_lab.py`](scripts/launch_3vm_lab.py) |
-| Testing | pytest, httpx/anyio, GitHub Actions |
+```mermaid
+flowchart TB
+    subgraph L1["Capture & Protocol Analysis (E1 & E2)"]
+        E1["Capture: Linux AF_PACKET (stdlib), Scapy >= 2.5 + Npcap (Windows), dpkt (PCAP/PCAPNG)"]
+        E2["Dissection: DissectorRegistry (L2-L7), hashlib.blake2b (BLAKE2b-64), Shannon Entropy H(X)"]
+    end
+
+    subgraph L2["Correlation, Storage & Diagnostics (E3 & E4)"]
+        E3["Correlation: asyncio TCP (:9000), Dict Queues + heapq Min-Heap (500ms window)"]
+        E4["Storage & Query: SQLite 3 (WAL mode), SQLAlchemy, AST Filter Compiler, 4 Diagnostic Rules"]
+    end
+
+    subgraph L3["Backend API & Streaming"]
+        API["FastAPI >= 0.109 + Uvicorn standard | REST, SSE (/captures/stream), WebSockets (/ws/live, /ws/sensor)"]
+    end
+
+    subgraph L4["User Interfaces"]
+        UI1["Primary Web UI: Single-File HTML5 / CSS3 / Vanilla JS (3-Pane Wireshark, Inter + JetBrains Mono)"]
+        UI2["Optional 3D UI: React 19 + TypeScript + Vite 8 + Tailwind CSS 4 + Three.js + Zustand 5"]
+    end
+
+    subgraph L5["Virtual Lab & QA"]
+        LAB["VMware Workstation (vmrun), Ubuntu 22.04 VMs, nmcli, iptables NAT, tc netem, Paramiko SSH"]
+        QA["QA & CI: pytest >= 8, httpx, anyio, Ruff, Black, oxlint, GitHub Actions"]
+    end
+
+    L1 --> L2 --> L3 --> L4
+    LAB -. "Live Traffic & Telemetry" .-> L1
+```
+
+| Layer | Technology & Libraries | Purpose in Mini-Shark |
+|---|---|---|
+| **Core Language** | Python `3.10+` (`pyproject.toml` `>=3.11`) | Unified backend engines, probes, router sensor, and lab automation |
+| **Packet Capture (E1)** | Linux `AF_PACKET` raw sockets (stdlib), `scapy>=2.5.0` + Npcap (Windows), `dpkt>=1.9.8` | Zero-dep promiscuous wire capture on Linux, BPF sniffing on Windows, streaming PCAP/PCAPNG parsing |
+| **Dissection & Hashing (E2)** | Custom `DissectorRegistry`, `struct`, `hashlib.blake2b`, `math.log2` | Layer-by-layer L2–L7 decoding (Eth, VLAN, ARP, IPv4/v6, TCP/UDP, ICMP, DNS, HTTP, TLS, DHCP), path-invariant 64-bit fingerprints, DNS Shannon entropy |
+| **Correlation & Flows (E3)** | `asyncio`, `collections.deque`, `heapq`, `OrderedDict` | Canonical 5-tuple flow grouping, `O(1)` fingerprint matching, `O(log n)` 500 ms deadline expiry, Link 1 vs Link 2 drop isolation |
+| **Storage & Query (E4)** | SQLite 3 (`WAL` mode), `sqlalchemy>=2.0`, custom Lexer + Recursive-Descent AST Compiler | Parameterized SQL storage (schema v3), flow/packet query language, statistics, and 4 deterministic diagnostic rules |
+| **Backend API & Streaming** | `fastapi>=0.109`, `uvicorn[standard]>=0.27`, `python-multipart` | REST API (`:8001`), SSE live packet stream (`/captures/stream`), WebSocket sensor ingestion (`/ws/sensor`) and metrics (`/ws/live`), TCP `:9000` E3 hub |
+| **Primary Web UI** | Single-file HTML5 / CSS3 / Vanilla JavaScript (`backend/static/index.html`) | Classic 3-pane Wireshark analyzer, display filters, TCP stream follow, tracing, saved captures, and alerts |
+| **Optional 3D Observatory** | `react` `^19.3`, `vite` `^8.3`, `three` `^0.187`, `@react-three/fiber`, `zustand` `^5.0`, `tailwindcss` `^4.3` | Interactive 3D WebGL distributed packet-flight topology canvas (`frontend/`) |
+| **Virtual Lab & Automation** | VMware Workstation (`vmrun`), Ubuntu 22.04 VMs, `nmcli`, `iptables`, `tc netem`, `paramiko` | Multi-VM Client–Router–Server testbed (`start_3vm_lab.bat`, `arp_spoof.py`, `router_sensor.py`, fault injection) |
+| **Testing & Code Quality** | `pytest>=8`, `httpx`, `anyio`, `ruff`, `black`, `pre-commit`, `oxlint`, GitHub Actions | 160+ unit/integration tests and automated CI lint/test checks |
 
 ---
 
 ## 7. Workflows
+
+### End-to-End System Workflow Diagram
+
+```mermaid
+flowchart TD
+    subgraph Sources["1. Traffic & Capture Sources"]
+        PCAP["Offline PCAP / PCAPNG Upload (POST /captures)"]
+        NIC["Local NIC (Windows Scapy/Npcap or Linux AF_PACKET)"]
+        ROUTER["Router VM Sensor (router_sensor.py via AF_PACKET + --dedup)"]
+        PROBES["Distributed Probes (run_probe.py on Client, Router #10, Server #2)"]
+    end
+
+    subgraph ServerEngines["2. Central Server Processing (server :8001 & :9000)"]
+        E1["E1 Capture / File Reader"]
+        WS_S["WS /ws/sensor (!dI binary batch unpacker)"]
+        E2_P["E2 ProtocolDissector (L2-L7 layers, byte spans, BLAKE2b-64, DNS entropy)"]
+        E3_F["E3 FlowGrouper (5-tuple flows)"]
+        E3_H["E3 CorrelationHub (TCP :9000 | O(1) dict + 500ms min-heap)"]
+        E4_DB[("E4 SQLite WAL DB (mini_shark.db)")]
+        E4_DIAG["E4 QueryEngine & 4 Diagnostic Rules (PACKET_LOSS, BUFFERBLOAT, APP_FREEZE, DNS_EXFIL)"]
+    end
+
+    subgraph BrowserUI["3. Browser Web Interface (http://server:8001/)"]
+        SSE["SSE Stream (/captures/stream) -> 3-Pane Wireshark Analyzer"]
+        LIVE["WS /ws/live -> Tracing, Per-Client Health, Link 1/2 Drops & Alerts"]
+        QUERY["REST /captures & /query -> Saved Captures, Flow Filters & Statistics"]
+    end
+
+    PCAP --> E1 --> E2_P --> E3_F --> E4_DB --> QUERY
+    NIC --> E2_P
+    ROUTER -- "Binary Frames (!dI + raw_bytes)" --> WS_S --> E2_P
+    E2_P -- "Dissected JSON Events" --> SSE
+
+    PROBES -- "16B MSHK + 24B Telemetry (!QQIBBH)" --> E3_H
+    E3_H -- "Matched / Link 1 Drop / Link 2 Drop" --> E4_DB
+    E3_H --> E4_DIAG --> E4_DB
+    E3_H --> LIVE
+    E4_DIAG --> LIVE
+```
+
+### Multi-VM Live Capture & Tracing Sequence (Client → Router → Server)
+
+```mermaid
+sequenceDiagram
+    participant C1 as Client 1 / Client 2
+    participant R as Router VM - Sensor & Probe 10
+    participant S as Server Hub - Port 8001 & E3 9000
+    participant UI as Browser UI - Port 8001
+
+    Note over C1,R: Client 1 via ARP spoof (ens33), Client 2 via routed subnet (ens38)
+    C1->>R: HTTP / Ping / DNS / TLS packet (TTL=64)
+    R-->>S: Design B raw frame (!dI + bytes) over WS /ws/sensor
+    R-->>S: E3 Trace 24B Telemetry (F, TR, probe=10) over TCP 9000
+    R->>S: Forwarded IP packet (TTL=63) or NAT out ens37
+    S-->>S: E3 Trace Probe 2 reports (F, T2, probe=2) -> Delta T = T2 - T1
+    S->>UI: SSE /captures/stream (layers + Hex) & WS /ws/live (metrics + alerts)
+```
 
 ### A. Analyse a PCAP file
 1. *Packet Analyzer → Open PCAP* (or `POST /captures`).
@@ -201,7 +285,7 @@ the offline pipeline ([`backend/pipeline.py`](backend/pipeline.py)), the REST/We
 
 ### B. Live capture (local NIC or router sensor)
 1. Pick a source (*Remote Sensor: Router-VM* in the lab) → *Start*.
-2. Frames stream to the browser over SSE; each is dissected once on the server.
+2. Frames stream from `router_sensor.py` over `WS /ws/sensor` (`!dI` binary batches), get dissected once on the server, and stream to the browser over SSE (`/captures/stream`).
 3. Use display filters (`ip.addr == 192.168.140.10`, `tcp.port == 8080`, `not arp`, …) or the *Protocol* dropdown.
 
 ### C. Distributed tracing (one HTTP request from client 2)
