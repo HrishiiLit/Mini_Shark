@@ -132,7 +132,17 @@ CREATE INDEX IF NOT EXISTS idx_alert_category   ON diagnostic_alerts(category);
 CREATE INDEX IF NOT EXISTS idx_alert_detected   ON diagnostic_alerts(detected_at_ns);
 """
 
-_SCHEMA_VERSION = 2
+# Schema v3: keep the multi-hop context the hub produces (protocol, router
+# observation, drop link and ingress probe) instead of discarding it.
+_SCHEMA_V3_COLUMNS = (
+    ("proto", "TEXT NOT NULL DEFAULT 'TCP'"),
+    ("router_observed", "INTEGER NOT NULL DEFAULT 0"),
+    ("router_ts", "INTEGER"),
+    ("drop_link", "TEXT"),
+    ("client_probe_id", "INTEGER"),
+)
+
+_SCHEMA_VERSION = 3
 
 # Insert statements
 
@@ -152,9 +162,20 @@ _INSERT_FLOW = (
 _INSERT_CORR = (
     "INSERT INTO correlation_records "
     "(fingerprint, probe1_observed, probe2_observed, match_state, deadline_ns, "
-    "created_at_ns, t1_ns, t2_ns, delay_ns, flags, probe1_seq, probe2_seq) "
-    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    "created_at_ns, t1_ns, t2_ns, delay_ns, flags, probe1_seq, probe2_seq, "
+    "proto, router_observed, router_ts, drop_link, client_probe_id) "
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 )
+
+
+def _corr_row(r: CorrelationRecord) -> tuple[Any, ...]:
+    return (
+        _fp_to_db(r.fingerprint), int(r.probe1_observed), int(r.probe2_observed),
+        r.match_state, r.deadline_ns, r.created_at_ns,
+        r.t1_ns, r.t2_ns, r.delay_ns, r.flags, r.probe1_seq, r.probe2_seq,
+        r.proto or "TCP", int(bool(r.router_observed)), r.router_ts,
+        r.drop_link, r.client_probe_id,
+    )
 _INSERT_ALERT = (
     "INSERT INTO diagnostic_alerts "
     "(category, severity, confidence, detected_at_ns, recommended_action, "
@@ -217,6 +238,11 @@ def row_to_corr(row: sqlite3.Row) -> CorrelationRecord:
         flags=row["flags"],
         probe1_seq=row["probe1_seq"],
         probe2_seq=row["probe2_seq"],
+        proto=row["proto"] or "TCP",
+        router_observed=bool(row["router_observed"]),
+        router_ts=row["router_ts"],
+        drop_link=row["drop_link"],
+        client_probe_id=row["client_probe_id"],
     )
 
 
@@ -265,6 +291,24 @@ class CaptureStore:
             ver = 1
         if ver < 2:
             self._conn.executescript(_SCHEMA_V2)
+            self._conn.execute("PRAGMA user_version = 2")
+            self._conn.commit()
+            ver = 2
+        if ver < 3:
+            existing = {
+                r[1] for r in self._conn.execute(
+                    "PRAGMA table_info(correlation_records)"
+                ).fetchall()
+            }
+            for column, decl in _SCHEMA_V3_COLUMNS:
+                if column not in existing:
+                    self._conn.execute(
+                        f"ALTER TABLE correlation_records ADD COLUMN {column} {decl}"
+                    )
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_corr_drop_link "
+                "ON correlation_records(drop_link)"
+            )
             self._conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
             self._conn.commit()
 
@@ -315,23 +359,7 @@ class CaptureStore:
         with self._lock:
             try:
                 with self._conn:
-                    cur = self._conn.execute(
-                        _INSERT_CORR,
-                        (
-                            _fp_to_db(record.fingerprint),
-                            int(record.probe1_observed),
-                            int(record.probe2_observed),
-                            record.match_state,
-                            record.deadline_ns,
-                            record.created_at_ns,
-                            record.t1_ns,
-                            record.t2_ns,
-                            record.delay_ns,
-                            record.flags,
-                            record.probe1_seq,
-                            record.probe2_seq,
-                        ),
-                    )
+                    cur = self._conn.execute(_INSERT_CORR, _corr_row(record))
                     return int(cur.lastrowid)
             except sqlite3.Error as exc:
                 raise StorageError(f"failed to store correlation: {exc}") from exc
@@ -342,17 +370,7 @@ class CaptureStore:
             try:
                 with self._conn:
                     self._conn.executemany(
-                        _INSERT_CORR,
-                        [
-                            (
-                                _fp_to_db(r.fingerprint), int(r.probe1_observed),
-                                int(r.probe2_observed), r.match_state,
-                                r.deadline_ns, r.created_at_ns,
-                                r.t1_ns, r.t2_ns, r.delay_ns,
-                                r.flags, r.probe1_seq, r.probe2_seq,
-                            )
-                            for r in records
-                        ],
+                        _INSERT_CORR, [_corr_row(r) for r in records]
                     )
             except sqlite3.Error as exc:
                 raise StorageError(f"failed to store correlations: {exc}") from exc
@@ -524,7 +542,20 @@ class CaptureStore:
         avg_d = delay_rows[0]["avg_d"] if delay_rows and delay_rows[0]["avg_d"] else 0
         max_d = delay_rows[0]["max_d"] if delay_rows and delay_rows[0]["max_d"] else 0
 
+        link_rows = self._execute(
+            "SELECT drop_link, COUNT(*) AS cnt FROM correlation_records "
+            "WHERE match_state = 'unmatched' AND drop_link IS NOT NULL "
+            "GROUP BY drop_link", ()
+        )
+        links = {r["drop_link"]: r["cnt"] for r in link_rows}
+        proto_rows = self._execute(
+            "SELECT proto, COUNT(*) AS cnt FROM correlation_records GROUP BY proto", ()
+        )
+
         return {
+            "link_1_drops": links.get("link_1", 0),
+            "link_2_drops": links.get("link_2", 0),
+            "by_protocol": {r["proto"]: r["cnt"] for r in proto_rows},
             "total_records": total,
             "matched": counts.get("matched", 0),
             "unmatched": counts.get("unmatched", 0),

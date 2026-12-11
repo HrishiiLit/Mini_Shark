@@ -8,8 +8,11 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 from enum import Enum, IntFlag
-class StrEnum(str, Enum): pass
 from typing import Any
+
+
+class StrEnum(str, Enum):
+    """``str``-valued Enum (stdlib ``enum.StrEnum`` needs Python 3.11+)."""
 
 
 @dataclass(frozen=True)
@@ -234,7 +237,12 @@ class CorrelationRecord:
     flags           : bitmask of CorrelationFlags
     probe1_seq      : telemetry sequence counter from Probe 1
     probe2_seq      : telemetry sequence counter from Probe 2
+    proto           : protocol label derived from the record type nibble
+    router_observed : the transit (router) probe saw this packet
+    router_ts       : router capture timestamp (ns), if observed
+    drop_link       : 'link_1' (client→router) | 'link_2' (router→server) | None
     created_at_ns   : timestamp when this correlation record was generated
+    client_probe_id : probe id of the ingress observation (None if server-only)
     """
 
     fingerprint: int
@@ -253,6 +261,7 @@ class CorrelationRecord:
     router_ts: int | None = None
     drop_link: str | None = None
     created_at_ns: int = field(default_factory=time.time_ns)
+    client_probe_id: int | None = None
 
     @property
     def delay_ms(self) -> float | None:

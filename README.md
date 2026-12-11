@@ -1,7 +1,7 @@
 # Mini-Shark — Network Traffic Monitoring, Protocol Analysis & Distributed Multi-Point Latency Tracing
 
 [![CI](https://github.com/Janaki1711/Minyaa/actions/workflows/ci.yml/badge.svg)](https://github.com/Janaki1711/Minyaa/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/pytest-153%20passed-brightgreen.svg)](tests/)
+[![Tests](https://img.shields.io/badge/pytest-passing-brightgreen.svg)](tests/)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.14-blue.svg)](pyproject.toml)
 [![Frontend](https://img.shields.io/badge/frontend-React%2019%20%2B%20Three.js-61DAFB.svg)](frontend/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -33,13 +33,13 @@ Mini-Shark operates in two complementary modes to serve both academic laboratory
 Designed for immediate demonstration, code defense, and offline trace inspection without requiring external physical hardware:
 * **Live Sniffing & PCAP Replay:** Captures live traffic using zero-dependency Linux `AF_PACKET` raw sockets or Windows `Scapy + Npcap`, or uploads `.pcap` / `.pcapng` trace files.
 * **Deep Packet Inspection (DPI):** Fully decodes Ethernet II, 802.1Q VLAN, ARP, IPv4, IPv6, TCP, UDP, ICMP, DNS, HTTP/1.x, and TLS ClientHello.
-* **Exact Byte Spans & Hex Dump:** Computes exact `(start_offset, length)` byte spans for every field and renders an interactive Hex Dump synchronized with the protocol tree.
+* **Synchronized Hex Dump:** Hovering a protocol-tree field highlights its bytes in the hex/ASCII dump (offsets are derived from the decoded header layout in the UI).
 * **Display Filter Engine:** Includes a full Lexer, recursive-descent AST parser, and SQL compiler supporting Wireshark expressions (e.g. `ip.src == 192.168.1.15 && tcp.port == 80`).
-* **3-Pane Wireshark UI:** Interactive Web interface featuring Packet Table, Hierarchical Protocol Tree with invariant field highlights, and raw Hex Dump.
+* **Web UI (4 workspaces):** Packet Analyzer (packet table, protocol tree, hex dump, display filters, Follow TCP Stream, statistics), Distributed Tracing (probe topology, Link 1 / Link 2 drop counts, live correlation feed), Saved Captures (reopen captures, flows, flow queries) and Alerts.
 
 ### Mode 2: Distributed Multi-Point Telemetry & Latency Tracing (Multi-Host Mode)
 Designed for multi-hop physical testbeds (2 to 4 laptops, or multi-VM environments):
-* **Path-Invariant Fingerprinting:** Computes 64-bit BLAKE2b digests from invariant headers (`ip.src`, `ip.dst`, `ip.proto`, `ip.id`, `tcp.seq`, `tcp.ack`, payload prefix) while stripping mutable fields (TTL, IP checksum, MACs).
+* **Path-Invariant Fingerprinting:** Computes 64-bit BLAKE2b digests from invariant headers (`ip.src`, `ip.dst`, `ip.proto`, `ip.id`, plus `tcp.src_port`/`dst_port`/`seq`, `udp.src_port`/`dst_port`/`length`, or `icmp.type`/`code`/`id`/`seq`) while stripping mutable fields (TTL, IP checksum, MACs).
 * **Compact 24-Byte Telemetry (`!QQIBBH`):** Streams 24-byte records over TCP `:9000` after a 16-byte `MSHK` preamble.
 * **MTU-Aligned Batching:** Buffers up to 50 records (`1,200 B` payload $\le 1500$ MTU) or flushes after `20 ms` with Nagle disabled (`TCP_NODELAY = 1`).
 * **Drop Localization:** Classifies silent packet drops to **Link 1** (Client $\to$ Router) vs **Link 2** (Router $\to$ Server) using intermediate Router Probe 10.
@@ -88,8 +88,8 @@ python run_minishark.py
 .\run_as_admin.bat
 ```
 * `run_minishark.py` automatically requests Windows UAC Administrator elevation for Npcap live wire capture (bypass with `--no-elevate`) and automatically falls back to free TCP ports if `8001` or `9000` are already in use.
-* **Frontend & Wireshark UI:** [http://localhost:8001/](http://localhost:8001/) (starts idle without auto-capturing; select an interface or connected remote sensor and click **▶ Start**)
-* **3D Distributed Observatory:** [http://localhost:8001/dashboard](http://localhost:8001/dashboard)
+* **Web UI (Wireshark & Observatory):** [http://localhost:8001/](http://localhost:8001/) (starts idle without auto-capturing; also served at `/dashboard`; deep links `/#tracing`, `/#captures`, `/#alerts`, `/#capture=<id>`)
+* **3D Observatory (React, optional):** `cd frontend && npm run dev` → [http://localhost:5173](http://localhost:5173)
 * **Interactive OpenAPI Docs:** [http://localhost:8001/docs](http://localhost:8001/docs)
 
 ### 2. Live Wi-Fi Sniffing Terminal Demo
@@ -194,7 +194,7 @@ Mini-Shark executes four deterministic diagnostic rules against in-flight correl
 
 ## Comprehensive Test Suite
 
-The test suite contains **153 unit and integration tests** covering all four engines, binary wire packing, filter AST parsing, and network protocols:
+The test suite contains **160+ unit and integration tests** (the E1 capture tests need `dpkt` installed) covering all four engines, binary wire packing, filter AST parsing, and network protocols:
 ```bash
 # Run the complete test suite
 .\.venv\Scripts\pytest.exe -v

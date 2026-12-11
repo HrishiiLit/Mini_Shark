@@ -25,8 +25,8 @@ from backend.e1_capture.live import (
     _AFPACKET_AVAILABLE,
     _SCAPY_AVAILABLE,
     AFPacketCapture,
-    LiveCapture,
     _linux_interfaces,
+    get_live_capturer,
 )
 from backend.e2_dissection import ProtocolDissector
 from backend.e3_flows import FlowGrouper
@@ -34,14 +34,28 @@ from backend.e3_flows.correlator import CorrelationHub
 from backend.e4_query import FILTER_FIELDS, QueryEngine
 
 
+_LAN_IP_CACHE: tuple[float, str] | None = None
+_LAN_IP_TTL_S = 60.0
+
+
 def _get_server_lan_ip() -> str:
-    """Auto-detect the machine's primary non-loopback LAN IP."""
+    """Auto-detect the machine's primary non-loopback LAN IP (cached for 60 s).
+
+    Called on every correlation record, so the result is cached instead of
+    opening a UDP socket per packet.
+    """
+    global _LAN_IP_CACHE
+    now = time.monotonic()
+    if _LAN_IP_CACHE is not None and now - _LAN_IP_CACHE[0] < _LAN_IP_TTL_S:
+        return _LAN_IP_CACHE[1]
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.connect(("8.8.8.8", 80))
-            return s.getsockname()[0]
+            ip = s.getsockname()[0]
     except Exception:
-        return "127.0.0.1"
+        ip = "127.0.0.1"
+    _LAN_IP_CACHE = (now, ip)
+    return ip
 
 
 def _get_probes_status(hub: Any) -> dict[str, Any]:
@@ -116,6 +130,33 @@ def get_engine() -> QueryEngine:
     return _engine
 
 
+# Correlation records waiting to be written to SQLite. Written in batches of
+# _BATCH_SIZE, and also by flush_pending_correlations(), which main.py calls
+# on a timer and at shutdown so no partial batch is ever lost.
+_pending_batch: list[CorrelationRecord] = []
+_BATCH_SIZE = 20
+
+
+def flush_pending_correlations() -> int:
+    """Persist any buffered correlation records; returns how many were written."""
+    if not _pending_batch:
+        return 0
+    to_save = list(_pending_batch)
+    _pending_batch.clear()
+    try:
+        get_engine().store_correlations(to_save)
+    except Exception:
+        # Put them back so the next flush retries instead of losing them.
+        _pending_batch[:0] = to_save
+        return 0
+    return len(to_save)
+
+
+def _recent_correlations_oldest_first(limit: int = 100) -> list[CorrelationRecord]:
+    """Latest ``limit`` records in chronological order (diagnostics need ΔT trends)."""
+    return list(reversed(get_engine().correlations(limit=limit)))
+
+
 def get_hub() -> CorrelationHub:
     """Return the process-wide CorrelationHub (created once, shared everywhere).
 
@@ -127,27 +168,16 @@ def get_hub() -> CorrelationHub:
     global _hub
     if _hub is None:
         _record_count = [0]   # mutable counter inside closure
-        _batch: list[CorrelationRecord] = []
-
-        def _flush_batch() -> None:
-            if not _batch:
-                return
-            to_save = list(_batch)
-            _batch.clear()
-            try:
-                get_engine().store_correlations(to_save)
-            except Exception:
-                pass
 
         def _on_record(rec: CorrelationRecord) -> None:
             _record_count[0] += 1
-            _batch.append(rec)
-            if len(_batch) >= 20:
-                _flush_batch()
+            _pending_batch.append(rec)
+            if len(_pending_batch) >= _BATCH_SIZE:
+                flush_pending_correlations()
 
             # 2. Broadcast to all WebSocket clients
             delay_ms = round(rec.delay_ns / 1_000_000, 3) if rec.delay_ns is not None else None
-            client_probe_id = getattr(rec, "client_probe_id", 1)
+            client_probe_id = rec.client_probe_id if rec.client_probe_id is not None else 2
             if client_probe_id == 10:
                 client_id = -1
             elif client_probe_id <= 3:
@@ -177,39 +207,44 @@ def get_hub() -> CorrelationHub:
                 else:
                     client_ip = lan_ip if (client_probe_id == 2) else f"Probe-{client_probe_id}"
 
-            proto = getattr(rec, "proto", "TCP")
-            drop_link = getattr(rec, "drop_link", None)
+            proto = rec.proto or "TCP"
+            drop_link = rec.drop_link
 
             try:
-                loop = asyncio.get_event_loop()
-                if loop.is_running():
-                    asyncio.create_task(_broadcast({
-                        "type":            "correlation",
-                        "match_state":     rec.match_state,
-                        "fingerprint":     f"0x{rec.fingerprint:016X}",
-                        "delay_ms":        delay_ms,
-                        "t1_ns":           rec.t1_ns,
-                        "t2_ns":           rec.t2_ns,
-                        "probe1_seq":      rec.probe1_seq,
-                        "probe2_seq":      rec.probe2_seq,
-                        "probe_id":        client_probe_id,
-                        "client_id":       client_id,
-                        "src_ip":          client_ip,
-                        "dst_ip":          server_ip,
-                        "proto":           proto,
-                        "drop_link":       drop_link,
-                        "router_observed": getattr(rec, "router_observed", False),
-                        "flags":           rec.flags,
-                    }))
+                asyncio.get_running_loop()
+                loop_running = True
             except RuntimeError:
-                pass  # no event loop running (unit tests)
+                loop_running = False  # no event loop (unit tests / sync callers)
+
+            if loop_running:
+                asyncio.create_task(_broadcast({
+                    "type":            "correlation",
+                    "match_state":     rec.match_state,
+                    "fingerprint":     f"0x{rec.fingerprint:016X}",
+                    "delay_ms":        delay_ms,
+                    "t1_ns":           rec.t1_ns,
+                    "t2_ns":           rec.t2_ns,
+                    "probe1_seq":      rec.probe1_seq,
+                    "probe2_seq":      rec.probe2_seq,
+                    "probe_id":        client_probe_id,
+                    "client_id":       client_id,
+                    "src_ip":          client_ip,
+                    "dst_ip":          server_ip,
+                    "proto":           proto,
+                    "drop_link":       drop_link,
+                    "router_observed": rec.router_observed,
+                    "flags":           rec.flags,
+                }))
 
             # 3. Run diagnostics asynchronously in background thread every 50 records
-            if _record_count[0] % 50 == 0:
+            if loop_running and _record_count[0] % 50 == 0:
                 async def _run_diag_bg():
                     try:
+                        flush_pending_correlations()
                         alerts = await asyncio.to_thread(
-                            lambda: get_engine().diagnose(get_engine().correlations(limit=100), persist=True)
+                            lambda: get_engine().diagnose(
+                                _recent_correlations_oldest_first(100), persist=True
+                            )
                         )
                         for alert in (alerts or []):
                             await _broadcast({
@@ -223,12 +258,7 @@ def get_hub() -> CorrelationHub:
                     except Exception:
                         pass
 
-                try:
-                    loop = asyncio.get_event_loop()
-                    if loop.is_running():
-                        asyncio.create_task(_run_diag_bg())
-                except RuntimeError:
-                    pass
+                asyncio.create_task(_run_diag_bg())
 
         _hub = CorrelationHub(
             timeout_ms=500,
@@ -302,6 +332,10 @@ def _corr_dict(rec: CorrelationRecord) -> dict[str, Any]:
         "delay_ms": round(rec.delay_ns / 1_000_000, 3) if rec.delay_ns is not None else None,
         "flags": rec.flags,
         "created_at_ns": rec.created_at_ns,
+        "proto": rec.proto,
+        "router_observed": rec.router_observed,
+        "drop_link": rec.drop_link,
+        "client_probe_id": rec.client_probe_id,
     }
 
 
@@ -572,18 +606,28 @@ def live_capture(
 ) -> dict[str, Any]:
     """Capture live packets for *timeout* seconds → E1 → E2 → E3 → E4.
 
-    No packet count limit — captures everything that arrives within the timeout.
-    Requires Npcap and Administrator privileges.
+    Uses Scapy + Npcap on Windows (Administrator) or a raw AF_PACKET socket
+    on Linux (root / CAP_NET_RAW). ``bpf_filter`` is only applied by Scapy.
     """
-    if not _SCAPY_AVAILABLE:
-        raise HTTPException(status_code=503,
-                            detail="scapy not installed: pip install scapy")
+    if not (_SCAPY_AVAILABLE or _AFPACKET_AVAILABLE):
+        raise HTTPException(
+            status_code=503,
+            detail="no capture backend: install scapy + Npcap (Windows) or run on Linux as root",
+        )
+    if iface and iface.lower() in ("auto", "none", "default"):
+        iface = None
     try:
-        capturer = LiveCapture(iface=iface, timeout=timeout)
+        capturer = get_live_capturer(iface=iface, timeout=timeout)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    try:
         # count=5000 is a safety ceiling; timeout is the real stop condition
         packets = capturer.capture(count=5000, bpf_filter=bpf_filter)
     except RuntimeError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+    finally:
+        if hasattr(capturer, "close"):
+            capturer.close()
 
     if not packets:
         return {"interface": getattr(capturer, "iface", "unknown"),
@@ -1240,16 +1284,45 @@ def list_alerts(
 
 @router.post("/alerts/diagnose")
 def run_diagnose(
-    capture_id: int = Query(description="Run diagnostics on a stored capture"),
+    capture_id: int | None = Query(
+        default=None, description="Stored capture to scan (DNS exfiltration rule)"),
+    include_live: bool = Query(
+        default=False,
+        description="Also evaluate the latest live correlation records "
+                    "(packet loss / bufferbloat / app freeze)"),
 ) -> dict[str, Any]:
-    """Run all four diagnostic rules on a stored capture's flows."""
-    _require_capture(capture_id)
-    # Load correlation records for this session (all stored so far)
-    records = get_engine().correlations(limit=1000)
-    # Load decoded packets for DNS rule
-    raw_packets = get_engine().packets(capture_id, limit=500)
-    dissector = ProtocolDissector()
-    decoded = dissector.dissect(raw_packets)
+    """Run the diagnostic rules on demand.
+
+    * With ``capture_id``: the DNS rule runs over every packet of that capture.
+    * With ``include_live``: the three latency/loss rules run over the latest
+      1000 live correlation records (oldest first). Correlation records are
+      not tied to an uploaded capture, so they are only used when asked for.
+    """
+    if capture_id is None and not include_live:
+        raise HTTPException(status_code=400,
+                            detail="give capture_id and/or include_live=true")
+    decoded = None
+    if capture_id is not None:
+        capture = _require_capture(capture_id)
+        raw_packets = get_engine().packets(
+            capture_id, limit=max(1, int(capture.get("packet_count") or 1)))
+        decoded = ProtocolDissector().dissect(raw_packets)
+    records: list[CorrelationRecord] = []
+    if include_live:
+        flush_pending_correlations()
+        records = _recent_correlations_oldest_first(1000)
     alerts = get_engine().diagnose(records, decoded_packets=decoded, persist=True)
     return {"alerts_generated": len(alerts),
             "alerts": [_alert_dict(a) for a in alerts]}
+
+
+@router.get("/hub/stats")
+def hub_stats() -> dict[str, Any]:
+    """Live in-memory state of the E3 correlation hub (not yet persisted)."""
+    hub = get_hub()
+    return {
+        "stats": dict(hub.stats),
+        "in_flight": hub.in_flight,
+        "timeout_ms": hub.timeout_ms,
+        "pending_writes": len(_pending_batch),
+    }

@@ -16,47 +16,71 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from pathlib import Path
 
-from .api.routes import router, get_hub, get_engine, _get_probes_status
-from .e4_query.diagnostics import run_diagnostics
+from .api.routes import (
+    flush_pending_correlations,
+    get_engine,
+    get_hub,
+    router,
+)
 
 logger = logging.getLogger(__name__)
 
 E3_HOST = os.environ.get("MINISHARK_TELEMETRY_HOST", "0.0.0.0")
 E3_PORT = int(os.environ.get("MINISHARK_TELEMETRY_PORT", "9000"))
 _STATIC_DASHBOARD = Path(__file__).resolve().parent / "static" / "index.html"
+_FLUSH_INTERVAL_S = 1.0
+
+
+async def _periodic_flush() -> None:
+    """Write buffered correlation records at least once per second."""
+    while True:
+        await asyncio.sleep(_FLUSH_INTERVAL_S)
+        try:
+            await asyncio.to_thread(flush_pending_correlations)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Correlation flush error: %s", exc)
 
 
 # Lifespan context to run E3 server alongside FastAPI
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Start E3 TCP server on port 9000 alongside the FastAPI server."""
+    """Start the E3 TCP hub (port 9000) and its background timers."""
     hub = get_hub()
-    task = asyncio.create_task(
-        hub.start_server(host=E3_HOST, port=E3_PORT),
-        name="e3-tcp-server",
-    )
+    tasks = [
+        asyncio.create_task(hub.start_server(host=E3_HOST, port=E3_PORT),
+                            name="e3-tcp-server"),
+        # Expire overdue observations even when probes go quiet, so drops
+        # are reported within ~timeout instead of on the next packet.
+        asyncio.create_task(hub.run_expiry_loop(0.1), name="e3-expiry"),
+        asyncio.create_task(_periodic_flush(), name="e3-flush"),
+    ]
+    def _report_hub_failure(task: asyncio.Task) -> None:
+        if not task.cancelled() and task.exception() is not None:
+            # e.g. "address already in use" because an old instance still holds :9000
+            logger.error("E3 telemetry hub on %s:%d FAILED: %s — probes cannot connect",
+                         E3_HOST, E3_PORT, task.exception())
+
+    tasks[0].add_done_callback(_report_hub_failure)
     logger.info("E3 telemetry ingestion server started on %s:%d", E3_HOST, E3_PORT)
 
     yield
 
-    # Shutdown and flush remaining observations
-    task.cancel()
-    try:
-        await task
-    except asyncio.CancelledError:
-        pass
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
 
-    records = hub.records
-    if records:
-        try:
-            engine = get_engine()
-            engine.store_correlations(records)
-            alerts = run_diagnostics(records)
-            if alerts:
-                engine.repo.store_alerts(alerts)
-        except Exception as exc:
-            logger.warning("Shutdown persistence error: %s", exc)
+    # Report everything still in flight, then persist the final partial batch.
+    try:
+        hub.flush_all()
+        written = flush_pending_correlations()
+        if written:
+            logger.info("Persisted %d correlation records at shutdown", written)
+        get_engine().diagnose(
+            list(reversed(get_engine().correlations(limit=100))), persist=True
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Shutdown persistence error: %s", exc)
 
 
 app = FastAPI(
@@ -103,6 +127,8 @@ async def health_check() -> dict:
             "matched": stats["matched"],
             "unmatched": stats["unmatched"],
             "late": stats["late"],
+            "probe2_only": stats["probe2_only"],
+            "in_flight": hub.in_flight,
             "loss_rate": round(stats["unmatched"] / max(1, total), 4),
         },
     }

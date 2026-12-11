@@ -27,6 +27,124 @@ _BATCH_MAX_RECORDS = 50            # 50 records * 24 bytes = 1,200B (fits in 1.5
 _BATCH_FLUSH_INTERVAL_S = 0.020    # 20 ms dual-trigger timer flush
 
 
+_HTTP_PORTS = (80, 8080, 8000, 8001)
+_PROTO_WORDS = {"tcp", "udp", "icmp", "ping", "dns", "http", "arp", "ip", "ip6"}
+
+
+def _parse_filter(expr: str) -> list[tuple[str, str, str]] | None:
+    """Parse a simple BPF-like filter into AND-ed (kind, direction, value) terms.
+
+    Supported: protocol words (tcp, udp, icmp, dns, http, arp, ip, ip6),
+    ``[src|dst] host <ip>``, ``[src|dst] port <n>``, a bare IP address and
+    ``and``/``&&``. Returns ``None`` for anything else (or, not, brackets...),
+    meaning "can't evaluate here" — on Windows Scapy already applied the real
+    BPF filter, so the probe then lets the packet through.
+    """
+    tokens = [t for t in expr.lower().replace("&&", " and ").split() if t != "and"]
+    terms: list[tuple[str, str, str]] = []
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        direction = ""
+        if tok in ("src", "dst"):
+            direction = tok
+            i += 1
+            if i >= len(tokens):
+                return None
+            tok = tokens[i]
+        if tok in ("host", "port"):
+            if i + 1 >= len(tokens):
+                return None
+            value = tokens[i + 1]
+            if tok == "port" and not value.isdigit():
+                return None
+            terms.append((tok, direction, value))
+            i += 2
+            continue
+        if direction:
+            # "src 10.0.0.1" is shorthand for "src host 10.0.0.1"
+            terms.append(("host", direction, tok))
+            i += 1
+            continue
+        if tok in _PROTO_WORDS:
+            terms.append(("proto", "", tok))
+            i += 1
+            continue
+        if tok.count(".") == 3 or ":" in tok:
+            terms.append(("host", "", tok))
+            i += 1
+            continue
+        return None
+    return terms
+
+
+def _matches_filter(decoded, terms: list[tuple[str, str, str]] | None) -> bool:
+    """Evaluate parsed filter terms against a decoded packet (all must match)."""
+    if not terms:
+        return True
+    names = {layer.name.lower() for layer in decoded.layers}
+    src_ips, dst_ips, src_ports, dst_ports = set(), set(), set(), set()
+    for layer in decoded.layers:
+        if layer.name in ("IPv4", "IPv6"):
+            src_ips.add(str(layer.fields.get("src", "")))
+            dst_ips.add(str(layer.fields.get("dst", "")))
+        elif layer.name in ("TCP", "UDP"):
+            src_ports.add(layer.fields.get("src_port"))
+            dst_ports.add(layer.fields.get("dst_port"))
+
+    for kind, direction, value in terms:
+        if kind == "proto":
+            if value in ("icmp", "ping"):
+                ok = "icmp" in names or "icmpv6" in names
+            elif value == "http":
+                ok = "http" in names or bool(
+                    "tcp" in names and (src_ports | dst_ports) & set(_HTTP_PORTS)
+                )
+            elif value == "ip":
+                ok = "ipv4" in names
+            elif value == "ip6":
+                ok = "ipv6" in names
+            else:
+                ok = value in names
+        elif kind == "host":
+            pool = src_ips if direction == "src" else dst_ips if direction == "dst" else src_ips | dst_ips
+            ok = value in pool
+        else:  # port
+            port = int(value)
+            pool = src_ports if direction == "src" else dst_ports if direction == "dst" else src_ports | dst_ports
+            ok = port in pool
+        if not ok:
+            return False
+    return True
+
+
+class _CopyDeduplicator:
+    """Drop extra copies of the same packet seen by this probe within a short window.
+
+    On a single shared segment (VMware vmnet, hub, mirrored switch port, or a
+    one-armed / ARP-spoofing router) a promiscuous probe sees each packet twice:
+    host -> router and router -> destination. Both copies have the same
+    path-invariant fingerprint, so without this the hub would pair them twice.
+    Genuine TCP retransmissions arrive hundreds of ms later and are kept.
+    """
+
+    def __init__(self, window_ms: float) -> None:
+        self.window_s = max(0.0, window_ms) / 1000.0
+        self._last: dict[int, float] = {}
+        self._next_prune = 0.0
+
+    def seen(self, fingerprint: int, ts: float) -> bool:
+        if self.window_s <= 0:
+            return False
+        last = self._last.get(fingerprint)
+        self._last[fingerprint] = ts
+        if ts >= self._next_prune:
+            cutoff = ts - self.window_s
+            self._last = {fp: t for fp, t in self._last.items() if t >= cutoff}
+            self._next_prune = ts + 1.0
+        return last is not None and 0 <= ts - last < self.window_s
+
+
 def _warn_if_loopback(host: str, probe_id: int) -> None:
     """Warn when probe is connecting to loopback during multi-host deployments."""
     if host in ("127.0.0.1", "::1", "localhost"):
@@ -42,11 +160,16 @@ def run_probe(
     port: int,
     iface: str | None,
     bpf_filter: str,
+    dedup_ms: float = 50.0,
 ) -> None:
     """Run live capture loop and stream packet fingerprints to E3 server."""
     _warn_if_loopback(host, probe_id)
 
     dissector = ProtocolDissector()
+    filter_terms = _parse_filter(bpf_filter) if bpf_filter.strip() else None
+    if bpf_filter.strip() and filter_terms is None:
+        print(f"  [Probe {probe_id}] Notice: filter '{bpf_filter}' is too complex for "
+              "the probe's own post-filter; relying on the capture backend's BPF only.")
 
     # Resolve capture interface
     if platform.system() == "Windows":
@@ -71,7 +194,11 @@ def run_probe(
     client = TelemetryClient(host=host, port=port, probe_id=probe_id)
     client.connect()
 
-    capturer = get_live_capturer(iface=iface_name, timeout=1.0, target_host=host)
+    # Each capture burst must return quickly: records are only batched and sent
+    # between bursts, and the hub matches within 500 ms. AF_PACKET (Linux)
+    # honours fractional timeouts; Scapy (Windows) only whole seconds.
+    burst_timeout = 0.05 if platform.system() == "Linux" else 1.0
+    capturer = get_live_capturer(iface=iface_name, timeout=burst_timeout, target_host=host)
 
     print(f"\n  [Probe {probe_id}] Backend    : {type(capturer).__name__}", flush=True)
     print(f"  [Probe {probe_id}] Live capture started. Press Ctrl+C to stop.\n", flush=True)
@@ -79,6 +206,8 @@ def run_probe(
     print(f"  {'-'*8} {'-'*38} {'-'*20} {'-'*30}", flush=True)
 
     seq = 0
+    duplicates = 0
+    dedup = _CopyDeduplicator(dedup_ms)
     sent = 0
     skipped = 0
     fragments = 0
@@ -167,37 +296,9 @@ def run_probe(
                 if is_infra:
                     continue
 
-                # Protocol and Host post-filtering
-                if bpf_filter:
-                    filt = bpf_filter.strip().lower()
-                    layer_names = [l.name.lower() for l in decoded.layers]
-                    if filt in ("icmp", "ping") and "icmp" not in layer_names and "icmpv6" not in layer_names:
-                        continue
-                    if filt in ("tcp",) and "tcp" not in layer_names:
-                        continue
-                    if filt in ("udp",) and "udp" not in layer_names:
-                        continue
-                    if filt in ("dns",) and "dns" not in layer_names:
-                        continue
-                    if filt in ("http",) and "http" not in layer_names:
-                        # Check if any TCP port is 80, 8080, 8000, or 8001
-                        has_http_port = any(
-                            l.fields.get("src_port") in (80, 8080, 8000, 8001) or l.fields.get("dst_port") in (80, 8080, 8000, 8001)
-                            for l in decoded.layers if l.name == "TCP"
-                        )
-                        if not has_http_port:
-                            continue
-                    if "host " in filt or any(c.isdigit() for c in filt):
-                        target_ip = filt.replace("host ", "").strip()
-                        ips = [
-                            str(l.fields.get("src") or "")
-                            for l in decoded.layers if l.name in ("IPv4", "IPv6")
-                        ] + [
-                            str(l.fields.get("dst") or "")
-                            for l in decoded.layers if l.name in ("IPv4", "IPv6")
-                        ]
-                        if target_ip not in ips:
-                            continue
+                # Protocol / host / port post-filtering (AF_PACKET has no BPF)
+                if not _matches_filter(decoded, filter_terms):
+                    continue
 
                 is_frag = any(
                     layer.fields.get("fragment")
@@ -210,6 +311,10 @@ def run_probe(
                         fragments += 1
                     else:
                         skipped += 1
+                    continue
+
+                if dedup.seen(decoded.fingerprint.value, pkt.timestamp):
+                    duplicates += 1
                     continue
 
                 telemetry = dissector.make_telemetry(
@@ -263,6 +368,7 @@ def run_probe(
         print(f"  Sent records      : {sent}")
         print(f"  Skipped packets   : {skipped}")
         print(f"  Fragments (no fp) : {fragments}")
+        print(f"  Duplicate copies  : {duplicates}")
         print(f"  Total captured    : {seq}")
         print(f"{SEP}\n")
 
@@ -330,6 +436,13 @@ def main() -> None:
         dest="bpf_filter",
         help="BPF filter expression (e.g. 'host 192.168.1.20')",
     )
+    parser.add_argument(
+        "--dedup-ms",
+        type=float,
+        default=50.0,
+        help="Ignore repeat copies of the same packet seen within this window "
+             "(shared-segment / one-armed router labs). 0 disables. Default: 50",
+    )
     args = parser.parse_args()
 
     parts = args.server.rsplit(":", 1)
@@ -346,6 +459,7 @@ def main() -> None:
         port=port,
         iface=args.iface,
         bpf_filter=args.bpf_filter,
+        dedup_ms=args.dedup_ms,
     )
 
 

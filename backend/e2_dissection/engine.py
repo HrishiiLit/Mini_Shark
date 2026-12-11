@@ -170,6 +170,7 @@ def _dns_shannon_entropy(layers: list[Layer]) -> float | None:
 # ---------------------------------------------------------------------------
 
 _TELEMETRY_RECORD_TYPE_PACKET = 1  # bits 0-3 of type_flags
+_TELEMETRY_RECORD_TYPE_ICMP = 6  # 3 is the heartbeat type
 _TELEMETRY_FORMAT_VERSION = 1  # bits 4-7 of type_flags (stored as nibble)
 
 
@@ -202,14 +203,16 @@ def _make_telemetry(
     ts = packet.timestamp
     timestamp_ns = int(ts * 1_000_000_000) if isinstance(ts, float) else int(ts)
 
-    # Detect protocol code for type_flags nibble (1=TCP, 2=UDP, 3=ICMP, 4=DNS, 5=HTTP)
+    # Protocol code for the type_flags nibble:
+    #   1=TCP/other, 2=UDP, 4=DNS, 5=HTTP, 6=ICMP.
+    # 3 is reserved for heartbeat records, so ICMP must not use it.
     layer_names = [l.name for l in decoded.layers]
     if "HTTP" in layer_names:
         rec_type = 5
     elif "DNS" in layer_names:
         rec_type = 4
     elif "ICMP" in layer_names or "ICMPv6" in layer_names:
-        rec_type = 3
+        rec_type = _TELEMETRY_RECORD_TYPE_ICMP
     elif "UDP" in layer_names:
         rec_type = 2
     else:

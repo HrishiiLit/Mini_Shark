@@ -7,7 +7,7 @@ Observatory frontend, and optionally opens your browser.
 Usage:
     python run_minishark.py
     python run_minishark.py --no-browser
-    python run_minishark.py --port 8001 --probe
+    python run_minishark.py --port 8001 --e3-port 9000
 """
 
 import argparse

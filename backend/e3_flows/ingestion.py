@@ -1,3 +1,22 @@
+"""TCP Telemetry Ingestion Service (Engine E3) — strict contract reference.
+
+Implements the persistent TCP ingestion service specified in data_contract.md §4
+and api_routes.md §2:
+  - Listens on TCP port 9000 (asyncio).
+  - Handles 16-byte preamble (MSHK magic, version=1, record_size=24, clock hint).
+  - Streams fixed 24-byte big-endian ProbeTelemetry records.
+  - Buffers chunked/partial reads across TCP frames.
+  - Tracks connected probes, heartbeats, and estimated clock offsets.
+  - Drives CorrelationEngine matching and periodic deadline expiration.
+  - Provides a reusable TelemetryClient for probes and tests.
+
+This strict server only accepts preambles with zeroed reserved bytes and
+type-1 packet / type-3 heartbeat records for probes 1 and 2. The production
+hub (``backend.e3_flows.correlator.CorrelationHub``, used by ``backend.main``
+and ``run_e3_server.py``) additionally accepts the ``run_probe.py`` wire
+format: probe id in preamble bytes 6-7 and per-protocol record types.
+"""
+
 from __future__ import annotations
 
 import asyncio   # must be imported before the version-check block below
@@ -19,19 +38,6 @@ else:
             raise asyncio.TimeoutError() from None
         finally:
             handle.cancel()
-
-"""TCP Telemetry Ingestion Service (Engine E3) — Port 9000.
-
-Implements the persistent TCP ingestion service specified in data_contract.md §4
-and api_routes.md §2:
-  - Listens on TCP port 9000 (asyncio).
-  - Handles 16-byte preamble (MSHK magic, version=1, record_size=24, clock hint).
-  - Streams fixed 24-byte big-endian ProbeTelemetry records.
-  - Buffers chunked/partial reads across TCP frames.
-  - Tracks connected probes, heartbeats, and estimated clock offsets.
-  - Drives CorrelationEngine matching and periodic deadline expiration.
-  - Provides a reusable TelemetryClient for probes and tests.
-"""
 
 
 import logging

@@ -4,126 +4,201 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mini-Shark · Network Protocol Analyzer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
 <style>
+/* ============================================================
+   Design tokens
+   ============================================================ */
 :root {
-  --bg: #F4F6F9;
+  --bg: #F3F5F8;
   --panel: #FFFFFF;
-  --header-bg: #EAEFF5;
-  --border: #D1D9E6;
-  --border-light: #E5EAF2;
-  --text: #1E293B;
+  --panel-2: #F8FAFC;
+  --header-bg: #F1F4F8;
+  --border: #D8DEE8;
+  --border-light: #E8ECF2;
+  --text: #0F172A;
+  --text-2: #334155;
   --text-muted: #64748B;
-  --accent: #0284C7;
-  --accent-light: #E0F2FE;
-  --sel-bg: #0B5ED7;
+  --accent: #2563EB;
+  --accent-hover: #1D4ED8;
+  --accent-light: #E8F0FE;
+  --ok: #16A34A;   --ok-bg: #DCFCE7;
+  --warn: #D97706; --warn-bg: #FEF3C7;
+  --bad: #DC2626;  --bad-bg: #FEE2E2;
+  --info: #0284C7; --info-bg: #E0F2FE;
+  --sel-bg: #2563EB;
   --sel-text: #FFFFFF;
-  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --shadow: 0 1px 2px rgba(15,23,42,.06), 0 1px 3px rgba(15,23,42,.08);
+  --shadow-lg: 0 12px 32px rgba(15,23,42,.18);
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
-  
-  /* Wireshark Protocol Row Colors (Light Theme) */
-  --c-tcp: #E8E6FF;
-  --c-http: #E2F9D8;
-  --c-dns: #DBF0FE;
-  --c-udp: #E1F5FE;
-  --c-icmp: #FDE8EC;
-  --c-arp: #FFF8D6;
-  --c-tls: #E7EEF8;
-  --c-dhcp: #FFE8D6;
-  --c-marked: #FEF08A;
-  
+
+  /* Wireshark-style protocol row colours */
+  --c-tcp: #EEEBFF;
+  --c-http: #E6F7DD;
+  --c-dns: #E2F1FD;
+  --c-udp: #E5F6FB;
+  --c-icmp: #FCEAEE;
+  --c-arp: #FFF7DB;
+  --c-tls: #ECF0F8;
+  --c-dhcp: #FFEDE0;
+  --c-marked: #FDE68A;
+
   --highlight-hex: #FDE047;
   --highlight-hex-border: #CA8A04;
 }
 
 [data-theme="dark"] {
-  --bg: #0F172A;
-  --panel: #1E293B;
-  --header-bg: #0B1120;
-  --border: #334155;
-  --border-light: #1E293B;
-  --text: #F1F5F9;
-  --text-muted: #94A3B8;
-  --accent: #38BDF8;
-  --accent-light: #0369A1;
-  --sel-bg: #2563EB;
+  --bg: #0B1120;
+  --panel: #111827;
+  --panel-2: #0F172A;
+  --header-bg: #0E1626;
+  --border: #263244;
+  --border-light: #1C2636;
+  --text: #E5E7EB;
+  --text-2: #CBD5E1;
+  --text-muted: #8B98AD;
+  --accent: #60A5FA;
+  --accent-hover: #93C5FD;
+  --accent-light: #172554;
+  --ok: #4ADE80;   --ok-bg: #052E16;
+  --warn: #FBBF24; --warn-bg: #422006;
+  --bad: #F87171;  --bad-bg: #450A0A;
+  --info: #38BDF8; --info-bg: #082F49;
+  --sel-bg: #1D4ED8;
   --sel-text: #FFFFFF;
-  
-  /* Wireshark Protocol Row Colors (Dark Theme) */
-  --c-tcp: #1E2442;
-  --c-http: #193822;
-  --c-dns: #153348;
-  --c-udp: #132D3F;
-  --c-icmp: #3A1D28;
-  --c-arp: #352D16;
-  --c-tls: #1B293C;
-  --c-dhcp: #3E2718;
+  --shadow: 0 1px 2px rgba(0,0,0,.4);
+  --shadow-lg: 0 12px 32px rgba(0,0,0,.55);
+
+  --c-tcp: #1C2140;
+  --c-http: #15301F;
+  --c-dns: #132C40;
+  --c-udp: #11293A;
+  --c-icmp: #3A1820;
+  --c-arp: #36300F;
+  --c-tls: #1A2232;
+  --c-dhcp: #3A2416;
   --c-marked: #4A3E10;
-  
+
   --highlight-hex: #CA8A04;
   --highlight-hex-border: #FDE047;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { height: 100vh; max-height: 100vh; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--font-sans); font-size: 13px; line-height: 1.4; user-select: none; }
+html, body { height: 100vh; max-height: 100vh; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--font-sans); font-size: 13px; line-height: 1.45; }
 body { display: flex; flex-direction: column; }
+button, input, select { font-family: inherit; }
 .mono { font-family: var(--font-mono); }
+/* Show operators like == and != literally, never as ligature glyphs */
+.mono, .filter-input, .tree-content, .hex-content, table.packet-table, .stream-box, code, .code, .kbd { font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }
+.muted { color: var(--text-muted); }
+.icon { width: 15px; height: 15px; flex-shrink: 0; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.icon-sm { width: 13px; height: 13px; }
+.hidden { display: none !important; }
 
-/* --- Top Menu Bar --- */
-.menubar { display: flex; align-items: center; background: var(--header-bg); border-bottom: 1px solid var(--border); padding: 2px 8px; font-size: 12px; gap: 4px; flex-shrink: 0; }
-.menu-item { padding: 3px 8px; border-radius: 4px; cursor: pointer; color: var(--text); position: relative; }
-.menu-item:hover { background: rgba(0,0,0,0.06); }
-[data-theme="dark"] .menu-item:hover { background: rgba(255,255,255,0.08); }
+/* ============================================================
+   App header (brand · workspace tabs · health)
+   ============================================================ */
+.appbar { display: flex; align-items: center; gap: 18px; height: 50px; padding: 0 14px; background: var(--panel); border-bottom: 1px solid var(--border); flex-shrink: 0; }
+.brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.brand-logo { width: 30px; height: 30px; border-radius: 8px; background: linear-gradient(135deg, #2563EB, #0EA5E9); display: grid; place-items: center; color: #fff; flex-shrink: 0; }
+.brand-logo svg { width: 18px; height: 18px; stroke: #fff; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.brand-name { font-weight: 700; font-size: 15px; letter-spacing: -0.2px; line-height: 1.1; }
+.brand-sub { font-size: 11px; color: var(--text-muted); line-height: 1.1; }
 
-/* --- Action Toolbar --- */
-.toolbar { display: flex; align-items: center; background: var(--panel); border-bottom: 1px solid var(--border); padding: 5px 10px; gap: 8px; flex-wrap: wrap; flex-shrink: 0; }
-.brand { display: flex; align-items: center; gap: 7px; font-weight: 700; font-size: 15px; color: var(--accent); letter-spacing: -0.3px; margin-right: 6px; }
-.brand svg { width: 22px; height: 22px; fill: var(--accent); }
+.workspace-tabs { display: flex; align-items: stretch; height: 100%; gap: 2px; }
+.ws-tab { display: inline-flex; align-items: center; gap: 7px; padding: 0 13px; border: none; background: transparent; color: var(--text-muted); font-size: 13px; font-weight: 500; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.ws-tab:hover { color: var(--text); }
+.ws-tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+.ws-tab .count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--bad); color: #fff; font-size: 10.5px; font-weight: 700; display: inline-grid; place-items: center; }
 
-.tool-group { display: flex; align-items: center; gap: 4px; border-right: 1px solid var(--border); padding-right: 8px; margin-right: 4px; }
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: 4px; font-size: 12px; font-weight: 500; cursor: pointer; border: 1px solid var(--border); background: var(--panel); color: var(--text); transition: all 0.15s; }
-.btn:hover { background: var(--header-bg); border-color: var(--accent); }
-.btn-primary { background: var(--accent); color: white; border-color: var(--accent); }
-.btn-primary:hover { background: #0274ac; }
-.btn-danger { color: #DC2626; border-color: #FCA5A5; }
-.btn-danger:hover { background: #FEE2E2; }
-.btn.active { background: #DC2626; color: white; border-color: #DC2626; }
+.appbar-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.health { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border: 1px solid var(--border); border-radius: 13px; font-size: 11.5px; color: var(--text-2); background: var(--panel-2); white-space: nowrap; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); display: inline-block; flex-shrink: 0; }
+.dot.ok { background: var(--ok); }
+.dot.warn { background: var(--warn); }
+.dot.bad { background: var(--bad); }
+.dot.live { background: var(--ok); box-shadow: 0 0 0 0 rgba(22,163,74,.6); animation: pulse 1.6s infinite; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(22,163,74,.55); } 70% { box-shadow: 0 0 0 6px rgba(22,163,74,0); } 100% { box-shadow: 0 0 0 0 rgba(22,163,74,0); } }
 
-select.iface-select { height: 28px; padding: 0 8px; border-radius: 4px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 12px; font-family: var(--font-sans); outline: none; }
+/* ============================================================
+   Buttons & form controls
+   ============================================================ */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 6px; font-size: 12.5px; font-weight: 500; cursor: pointer; border: 1px solid var(--border); background: var(--panel); color: var(--text); transition: background .12s, border-color .12s, color .12s; white-space: nowrap; }
+.btn:hover:not(:disabled) { background: var(--header-bg); border-color: #B8C2D3; }
+[data-theme="dark"] .btn:hover:not(:disabled) { border-color: #3A4860; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+[data-theme="dark"] .btn-primary { color: #0B1120; }
+.btn-danger { color: var(--bad); }
+.btn-danger:hover:not(:disabled) { background: var(--bad-bg); border-color: var(--bad); }
+.btn-ghost { border-color: transparent; background: transparent; }
+.btn-icon { width: 30px; padding: 0; }
+.btn-sm { height: 26px; padding: 0 9px; font-size: 12px; }
+.btn kbd, .kbd { font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; background: var(--panel-2); }
 
-/* --- Display Filter Bar --- */
-.filterbar { display: flex; align-items: center; background: var(--header-bg); border-bottom: 1px solid var(--border); padding: 4px 10px; gap: 6px; flex-shrink: 0; }
-.filter-icon { width: 16px; height: 16px; color: var(--text-muted); }
-.filter-input-wrap { flex: 1; display: flex; align-items: center; background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; transition: border-color 0.15s, background-color 0.15s; }
-.filter-input-wrap.valid { border-color: #16A34A; background: color-mix(in srgb, #22C55E 7%, var(--panel)); }
-.filter-input-wrap.invalid { border-color: #DC2626; background: color-mix(in srgb, #EF4444 7%, var(--panel)); }
-.filter-input { flex: 1; height: 26px; border: none; background: transparent; font-family: var(--font-mono); font-size: 12px; color: var(--text); outline: none; padding: 0 4px; }
-.filter-btn { background: transparent; border: none; cursor: pointer; padding: 2px 4px; color: var(--text-muted); font-size: 12px; }
-.filter-btn:hover { color: var(--text); }
+select.select, input.input { height: 30px; padding: 0 9px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 12.5px; outline: none; }
+select.select:focus, input.input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-light); }
 
-/* Quick Filter Chips */
-.chips { display: flex; gap: 4px; align-items: center; margin-left: 6px; overflow-x: auto; }
-.chip { font-size: 11px; padding: 2px 7px; border-radius: 3px; border: 1px solid var(--border); background: var(--panel); color: var(--text-muted); cursor: pointer; white-space: nowrap; }
-.chip:hover { border-color: var(--accent); color: var(--text); }
-.chip.active { background: var(--accent); color: white; border-color: var(--accent); font-weight: 600; }
+/* ============================================================
+   Toolbar (grouped, labelled)
+   ============================================================ */
+.toolbar { display: flex; align-items: flex-end; gap: 0; padding: 6px 12px 8px; background: var(--panel); border-bottom: 1px solid var(--border); flex-shrink: 0; flex-wrap: wrap; row-gap: 6px; }
+.tgroup { display: flex; flex-direction: column; gap: 3px; padding: 0 12px; border-right: 1px solid var(--border-light); }
+.tgroup:first-child { padding-left: 0; }
+.tgroup:last-child { border-right: none; }
+.tgroup-label { font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); }
+.tgroup-row { display: flex; align-items: center; gap: 5px; }
+#ifaceSelect { width: 260px; }
+.dropdown { position: relative; }
+.dropdown-menu { position: absolute; top: calc(100% + 4px); left: 0; min-width: 210px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow-lg); padding: 4px; z-index: 40; display: none; }
+.dropdown.open .dropdown-menu { display: block; }
+.dropdown-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 9px; border: none; background: transparent; color: var(--text); font-size: 12.5px; border-radius: 5px; cursor: pointer; text-align: left; }
+.dropdown-item:hover { background: var(--header-bg); }
+.dropdown-item .hint { margin-left: auto; }
 
-/* --- 3-Pane Main Layout --- */
-.main-panes { display: flex; flex-direction: column; flex: 1 1 0%; min-height: 0; overflow: hidden; background: var(--border); gap: 1px; }
+/* ============================================================
+   Display filter bar
+   ============================================================ */
+.filterbar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: var(--panel-2); border-bottom: 1px solid var(--border); flex-shrink: 0; flex-wrap: wrap; }
+.filter-label { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+.filter-input-wrap { flex: 1; min-width: 260px; display: flex; align-items: center; gap: 2px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 0 4px 0 8px; transition: border-color .15s, background-color .15s; }
+.filter-input-wrap:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-light); }
+.filter-input-wrap.valid { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 6%, var(--panel)); }
+.filter-input-wrap.invalid { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 6%, var(--panel)); }
+.filter-input { flex: 1; height: 28px; border: none; background: transparent; font-family: var(--font-mono); font-size: 12px; color: var(--text); outline: none; }
+.proto-pick { display: inline-flex; align-items: center; gap: 7px; }
+#protoSelect { min-width: 210px; font-weight: 500; }
+#protoSelect.filtered { border-color: var(--accent); color: var(--accent); background: var(--accent-light); }
+.chips { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.chip { font-size: 11.5px; height: 24px; padding: 0 9px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel); color: var(--text-2); cursor: pointer; white-space: nowrap; }
+.chip:hover { border-color: var(--accent); color: var(--accent); }
+.chip.active { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
+[data-theme="dark"] .chip.active { color: #0B1120; }
 
-/* Upper Pane: Packet Table */
+/* ============================================================
+   Views
+   ============================================================ */
+.view { display: none; flex: 1 1 0%; min-height: 0; flex-direction: column; }
+.view.active { display: flex; }
+.view-scroll { flex: 1 1 0%; min-height: 0; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+
+/* --- Packet analyzer 3-pane layout --- */
+.main-panes { display: flex; flex-direction: column; flex: 1 1 0%; min-height: 0; overflow: hidden; }
 .pane-table { flex: 1 1 50%; min-height: 80px; background: var(--panel); display: flex; flex-direction: column; overflow: hidden; position: relative; }
-.table-scroll { flex: 1 1 0%; min-height: 0; overflow-y: auto; overflow-x: auto; }
+.table-scroll { flex: 1 1 0%; min-height: 0; overflow: auto; }
 table.packet-table { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 11.5px; text-align: left; }
-table.packet-table thead { position: sticky; top: 0; z-index: 5; background: var(--header-bg); border-bottom: 1px solid var(--border); font-family: var(--font-sans); font-size: 11px; font-weight: 600; color: var(--text-muted); }
-table.packet-table th, table.packet-table td { padding: 3px 8px; white-space: nowrap; height: 22px; vertical-align: middle; }
-table.packet-table th { border-right: 1px solid var(--border); user-select: none; }
+table.packet-table thead { position: sticky; top: 0; z-index: 5; }
+table.packet-table th { background: var(--header-bg); border-bottom: 1px solid var(--border); border-right: 1px solid var(--border-light); font-family: var(--font-sans); font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .03em; padding: 6px 8px; white-space: nowrap; }
+table.packet-table td { padding: 3px 8px; white-space: nowrap; height: 22px; vertical-align: middle; border-bottom: 1px solid rgba(15,23,42,.035); }
+table.packet-table td.info-cell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 0; width: 100%; }
 table.packet-table tbody tr { cursor: pointer; }
-table.packet-table tbody tr:hover { filter: brightness(0.96); }
-[data-theme="dark"] table.packet-table tbody tr:hover { filter: brightness(1.2); }
+table.packet-table tbody tr:hover { filter: brightness(.965); }
+[data-theme="dark"] table.packet-table tbody tr:hover { filter: brightness(1.25); }
 table.packet-table tbody tr.selected { background: var(--sel-bg) !important; color: var(--sel-text) !important; }
 table.packet-table tbody tr.selected td { color: var(--sel-text) !important; }
-
-/* Protocol Row Colors */
 tr.proto-tcp { background: var(--c-tcp); }
 tr.proto-http { background: var(--c-http); }
 tr.proto-dns { background: var(--c-dns); }
@@ -133,371 +208,724 @@ tr.proto-arp { background: var(--c-arp); }
 tr.proto-tls { background: var(--c-tls); }
 tr.proto-dhcp { background: var(--c-dhcp); }
 tr.packet-marked { background: var(--c-marked) !important; }
+tr.retrans td { color: var(--bad); }
 .star-icon { cursor: pointer; color: #EAB308; font-size: 13px; }
 .star-icon.unmarked { color: #CBD5E1; }
+[data-theme="dark"] .star-icon.unmarked { color: #334155; }
 
-/* Splitter Bar */
-.splitter-h { height: 5px; background: var(--border); cursor: row-resize; flex-shrink: 0; transition: background 0.15s; }
+.empty-state { position: absolute; inset: 34px 0 0 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--text-muted); text-align: center; padding: 20px; pointer-events: none; }
+.empty-state .big { width: 40px; height: 40px; stroke: var(--border); stroke-width: 1.5; }
+.empty-state h3 { color: var(--text-2); font-size: 14px; font-weight: 600; }
+.empty-state p { max-width: 460px; font-size: 12.5px; }
+.empty-state .actions { display: flex; gap: 8px; pointer-events: auto; }
+
+.splitter-h { height: 5px; background: var(--border); cursor: row-resize; flex-shrink: 0; transition: background .15s; }
 .splitter-h:hover, .splitter-h.dragging { background: var(--accent); }
-
-/* Lower Split: Tree on left, Hex on right */
 .pane-lower { flex: 1 1 50%; min-height: 100px; display: flex; overflow: hidden; background: var(--border); gap: 1px; }
-
-/* Lower-Left Pane: Protocol Tree */
-.pane-tree { flex: 1 1 50%; min-width: 200px; background: var(--panel); display: flex; flex-direction: column; overflow: hidden; }
-.pane-header { padding: 4px 8px; background: var(--header-bg); border-bottom: 1px solid var(--border); font-size: 11px; font-weight: 600; color: var(--text-muted); display: flex; justify-content: space-between; align-items: center; flex-shrink: 0; }
-.tree-content { flex: 1 1 0%; min-height: 0; overflow-y: auto; padding: 6px; font-family: var(--font-mono); font-size: 11.5px; line-height: 1.5; }
-.tree-node { margin-bottom: 2px; }
-.tree-node > details > summary { cursor: pointer; padding: 2px 4px; border-radius: 3px; list-style: none; display: flex; align-items: center; gap: 4px; }
+.pane-tree, .pane-hex { flex: 1 1 50%; min-width: 200px; background: var(--panel); display: flex; flex-direction: column; overflow: hidden; }
+.pane-header { padding: 6px 10px; background: var(--header-bg); border-bottom: 1px solid var(--border); font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; display: flex; justify-content: space-between; align-items: center; flex-shrink: 0; }
+.pane-header .mono { text-transform: none; letter-spacing: 0; }
+.tree-content { flex: 1 1 0%; min-height: 0; overflow-y: auto; padding: 6px; font-family: var(--font-mono); font-size: 11.5px; line-height: 1.55; user-select: text; }
+/* --- Protocol tree (one node per layer, connector lines to every field) --- */
+.tree-content { --tree-line: color-mix(in srgb, var(--text-muted) 45%, transparent); }
+.pt-root { position: relative; }
+.tree-node { --lc: var(--text-muted); position: relative; margin: 0 0 6px 0; padding-left: 18px; }
+/* vertical spine joining all layers, plus an elbow into each layer */
+.tree-node::before { content: ''; position: absolute; left: 6px; top: -6px; bottom: 0; border-left: 1px solid var(--tree-line); }
+.tree-node::after { content: ''; position: absolute; left: 6px; top: 13px; width: 10px; border-top: 1px solid var(--tree-line); }
+.tree-node:first-of-type::before { top: 13px; }
+.tree-node:last-of-type::before { bottom: auto; height: 19px; }
+.tree-node:first-of-type:last-of-type::before { display: none; }
+.tree-node::after { top: 16px; }
+.tree-node:first-of-type::before { top: 16px; }
+.tree-node:last-of-type::before { height: 22px; }
+.tree-node > details { border: 1px solid var(--border-light); border-left: 3px solid var(--lc); border-radius: 6px; background: var(--panel); }
+.tree-node > details > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 7px; padding: 4px 8px; border-radius: 0 5px 5px 0; font-family: var(--font-sans); font-size: 12px; min-width: 0; }
+.tree-node > details[open] > summary { border-bottom: 1px solid var(--border-light); background: color-mix(in srgb, var(--lc) 7%, var(--panel)); }
 .tree-node > details > summary::-webkit-details-marker { display: none; }
-.tree-node > details > summary:hover { background: rgba(0,0,0,0.05); }
-.tree-node > details > summary:before { content: '▶'; font-size: 9px; display: inline-block; transition: transform 0.15s; color: var(--text-muted); }
-.tree-node > details[open] > summary:before { transform: rotate(90deg); }
-.tree-children { margin-left: 18px; border-left: 1px dotted var(--border); padding-left: 6px; }
-.tree-field { padding: 1px 4px; border-radius: 3px; cursor: pointer; }
-.tree-field:hover { background: var(--accent-light); color: var(--accent); }
-.tree-field.active-field { background: var(--highlight-hex); color: #000; font-weight: 600; }
-
-/* Lower-Right Pane: Hex Dump */
-.pane-hex { flex: 1 1 50%; min-width: 200px; background: var(--panel); display: flex; flex-direction: column; overflow: hidden; }
-.hex-content { flex: 1 1 0%; min-height: 0; overflow-y: auto; padding: 6px 10px; font-family: var(--font-mono); font-size: 11.5px; line-height: 18px; white-space: pre; }
-.hex-row { display: grid; grid-template-columns: 50px 1fr 140px; gap: 12px; }
+.tree-node > details > summary:hover { background: color-mix(in srgb, var(--lc) 12%, var(--panel)); }
+.pt-chevron { width: 12px; height: 12px; flex-shrink: 0; stroke: var(--text-muted); fill: none; stroke-width: 2.5; transition: transform .15s; transform: rotate(-90deg); }
+.tree-node > details[open] .pt-chevron { transform: none; }
+.pt-badge { flex-shrink: 0; min-width: 44px; text-align: center; padding: 1px 6px; border-radius: 4px; font-size: 10.5px; font-weight: 700; letter-spacing: .03em; color: var(--lc); background: color-mix(in srgb, var(--lc) 14%, transparent); border: 1px solid color-mix(in srgb, var(--lc) 35%, transparent); font-family: var(--font-mono); }
+.pt-title { font-weight: 600; color: var(--text); white-space: nowrap; }
+.pt-sub { color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-family: var(--font-mono); font-size: 11px; }
+.pt-range { margin-left: auto; flex-shrink: 0; color: var(--text-muted); font-family: var(--font-mono); font-size: 10.5px; padding-left: 8px; }
+.pt-count { flex-shrink: 0; font-size: 10.5px; color: var(--text-muted); border: 1px solid var(--border-light); border-radius: 9px; padding: 0 7px; background: var(--panel-2); }
+.tree-node > details:not([open]) > summary:hover .pt-count { border-color: var(--lc); color: var(--lc); }
+.tree-node > details > summary { padding-top: 6px; padding-bottom: 6px; }
+.tree-node > details > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tree-hint { font-family: var(--font-sans); font-size: 11.5px; color: var(--text-muted); margin: 2px 0 8px 2px; }
+/* field list with ├─ / └─ connectors */
+.tree-children { list-style: none; margin: 0; padding: 4px 8px 6px 14px; }
+.tree-field { position: relative; display: flex; align-items: baseline; gap: 6px; padding: 1px 6px 1px 18px; border-radius: 4px; cursor: default; line-height: 1.6; }
+.tree-field::before { content: ''; position: absolute; left: 4px; top: 0; bottom: 0; border-left: 1px solid var(--tree-line); }
+.tree-field::after { content: ''; position: absolute; left: 4px; top: .8em; width: 10px; border-top: 1px solid var(--tree-line); }
+.tree-field:last-child::before { bottom: auto; height: .8em; }
+.tree-field.pt-sub-field { margin-left: 18px; }
+.tree-field .k { color: var(--text-2); white-space: nowrap; }
+.tree-field .sep { color: var(--text-muted); }
+.tree-field .v { color: var(--text); font-weight: 600; word-break: break-all; }
+.tree-field .bits { color: var(--text-muted); white-space: pre; font-size: 11px; }
+.tree-field .warn { color: var(--bad); }
+.tree-field:hover { background: var(--accent-light); }
+.tree-field:hover .k, .tree-field:hover .v { color: var(--accent); }
+.tree-field.active-field, summary.active-field { background: var(--highlight-hex) !important; }
+.tree-field.active-field .k, .tree-field.active-field .v, .tree-field.active-field .bits, summary.active-field .pt-title, summary.active-field .pt-sub, summary.active-field .pt-range { color: #000 !important; }
+.pane-tools { display: flex; gap: 4px; align-items: center; text-transform: none; letter-spacing: 0; }
+.pane-tools .btn { height: 22px; padding: 0 7px; font-size: 11px; }
+/* protocol colours */
+.lc-frame { --lc: #64748B; } .lc-eth { --lc: #7C3AED; } .lc-vlan { --lc: #9333EA; } .lc-ip { --lc: #2563EB; }
+.lc-tcp { --lc: #4F46E5; } .lc-udp { --lc: #0891B2; } .lc-icmp { --lc: #DB2777; } .lc-arp { --lc: #CA8A04; }
+.lc-dns { --lc: #0284C7; } .lc-http { --lc: #16A34A; } .lc-tls { --lc: #475569; } .lc-dhcp { --lc: #EA580C; } .lc-data { --lc: #78716C; }
+[data-theme="dark"] .lc-frame { --lc: #94A3B8; } [data-theme="dark"] .lc-eth { --lc: #A78BFA; } [data-theme="dark"] .lc-vlan { --lc: #C084FC; }
+[data-theme="dark"] .lc-ip { --lc: #60A5FA; } [data-theme="dark"] .lc-tcp { --lc: #818CF8; } [data-theme="dark"] .lc-udp { --lc: #22D3EE; }
+[data-theme="dark"] .lc-icmp { --lc: #F472B6; } [data-theme="dark"] .lc-arp { --lc: #FACC15; } [data-theme="dark"] .lc-dns { --lc: #38BDF8; }
+[data-theme="dark"] .lc-http { --lc: #4ADE80; } [data-theme="dark"] .lc-tls { --lc: #94A3B8; } [data-theme="dark"] .lc-dhcp { --lc: #FB923C; } [data-theme="dark"] .lc-data { --lc: #A8A29E; }
+.hex-content { flex: 1 1 0%; min-height: 0; overflow-y: auto; padding: 6px 10px; font-family: var(--font-mono); font-size: 11.5px; line-height: 18px; white-space: normal; user-select: text; }
+.hex-row { display: grid; grid-template-columns: 46px auto 1fr; gap: 14px; white-space: nowrap; }
+.hex-ascii { white-space: pre; }
 .hex-offset { color: var(--text-muted); }
-.hex-bytes { display: flex; gap: 6px; }
+.hex-bytes { display: flex; gap: 8px; }
 .hex-chunk { display: flex; gap: 3px; }
-.hex-byte, .hex-char { padding: 0 1px; border-radius: 2px; cursor: default; }
-.hex-byte.hi, .hex-char.hi { background: var(--highlight-hex); color: #000; font-weight: 700; border: 1px solid var(--highlight-hex-border); }
+.hex-byte, .hex-char { padding: 0 1px; border-radius: 2px; }
+.hex-byte.hi, .hex-char.hi { background: var(--highlight-hex); color: #000; font-weight: 700; outline: 1px solid var(--highlight-hex-border); }
+.placeholder { color: var(--text-muted); padding: 22px; text-align: center; font-family: var(--font-sans); font-size: 12.5px; white-space: normal; }
 
-/* --- Bottom Status Bar --- */
-.statusbar { display: flex; align-items: center; justify-content: space-between; background: var(--header-bg); border-top: 1px solid var(--border); padding: 3px 10px; font-size: 11px; color: var(--text-muted); font-family: var(--font-sans); flex-shrink: 0; }
-.status-left { display: flex; gap: 16px; align-items: center; }
-.status-dot { width: 8px; height: 8px; border-radius: 50%; background: #22C55E; display: inline-block; }
-.status-dot.capturing { background: #3B82F6; animation: blink 1s infinite; }
-@keyframes blink { 50% { opacity: 0.3; } }
+/* ============================================================
+   Cards, KPIs, data tables (tracing / captures / alerts views)
+   ============================================================ */
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); display: flex; flex-direction: column; min-width: 0; }
+.card-head { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-bottom: 1px solid var(--border-light); flex-wrap: wrap; }
+.card-title { font-size: 13.5px; font-weight: 600; display: flex; align-items: center; gap: 7px; }
+.card-sub { font-size: 12px; color: var(--text-muted); }
+.card-actions { margin-left: auto; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.card-body { padding: 14px; }
+.card-body.flush { padding: 0; }
+.grid { display: grid; gap: 14px; }
+.grid-2 { grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 11px 13px; box-shadow: var(--shadow); }
+.kpi-label { font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
+.kpi-value { font-size: 22px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; letter-spacing: -.3px; }
+.kpi-note { font-size: 11px; color: var(--text-muted); }
+.kpi.good .kpi-value { color: var(--ok); }
+.kpi.bad .kpi-value { color: var(--bad); }
+.kpi.warn .kpi-value { color: var(--warn); }
 
-/* Modals */
-.modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.5); backdrop-filter: blur(2px); z-index: 50; display: none; align-items: center; justify-content: center; }
+.topology { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; align-items: center; gap: 10px; }
+.node { border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: var(--panel-2); display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.node-head { display: flex; align-items: center; gap: 7px; font-weight: 600; }
+.node-role { font-size: 11px; color: var(--text-muted); }
+.node-meta { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.node.online { border-color: color-mix(in srgb, var(--ok) 55%, var(--border)); }
+.link { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 110px; }
+.link-line { width: 100%; height: 2px; background: var(--border); position: relative; }
+.link-line:after { content: ''; position: absolute; right: -1px; top: -4px; border: 5px solid transparent; border-left-color: var(--border); border-right: 0; }
+.link-name { font-size: 11px; font-weight: 600; color: var(--text-muted); }
+.link-drops { font-size: 11.5px; font-family: var(--font-mono); }
+
+table.data { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+table.data th { text-align: left; font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--panel-2); position: sticky; top: 0; z-index: 1; white-space: nowrap; }
+table.data td { padding: 7px 12px; border-bottom: 1px solid var(--border-light); vertical-align: top; }
+table.data tr:last-child td { border-bottom: none; }
+table.data tbody tr:hover { background: var(--panel-2); }
+table.data td.num { font-variant-numeric: tabular-nums; text-align: right; }
+table.data th.num { text-align: right; }
+.table-wrap { overflow: auto; max-height: 460px; }
+.empty-row td { text-align: center; color: var(--text-muted); padding: 22px !important; }
+
+.badge { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 10px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.badge-ok { background: var(--ok-bg); color: var(--ok); }
+.badge-warn { background: var(--warn-bg); color: var(--warn); }
+.badge-bad, .badge-error { background: var(--bad-bg); color: var(--bad); }
+.badge-info, .badge-note { background: var(--info-bg); color: var(--info); }
+.badge-neutral, .badge-chat { background: var(--header-bg); color: var(--text-2); border: 1px solid var(--border-light); }
+
+.callout { display: flex; gap: 10px; padding: 11px 13px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel-2); font-size: 12.5px; color: var(--text-2); }
+.callout code, .code { font-family: var(--font-mono); font-size: 11.5px; background: var(--header-bg); border: 1px solid var(--border-light); border-radius: 4px; padding: 1px 5px; }
+.callout .icon { margin-top: 1px; color: var(--info); }
+
+/* ============================================================
+   Status bar
+   ============================================================ */
+.statusbar { display: flex; align-items: center; gap: 16px; background: var(--panel); border-top: 1px solid var(--border); padding: 4px 12px; font-size: 11.5px; color: var(--text-muted); flex-shrink: 0; white-space: nowrap; overflow: hidden; }
+.statusbar b { color: var(--text-2); font-weight: 600; }
+.status-sep { width: 1px; height: 14px; background: var(--border); }
+.status-right { margin-left: auto; display: flex; gap: 14px; align-items: center; }
+
+/* ============================================================
+   Modals & toasts
+   ============================================================ */
+.modal-bg { position: fixed; inset: 0; background: rgba(15,23,42,.45); backdrop-filter: blur(2px); z-index: 50; display: none; align-items: center; justify-content: center; padding: 16px; }
 .modal-bg.open { display: flex; }
-.modal-box { width: 90%; max-width: 820px; max-height: 85vh; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 10px 25px rgba(0,0,0,0.3); }
-.modal-title { padding: 10px 14px; background: var(--header-bg); border-bottom: 1px solid var(--border); font-size: 13px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
-.modal-body { padding: 14px; overflow: auto; flex: 1; font-size: 12px; }
-.modal-footer { padding: 8px 14px; background: var(--header-bg); border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; }
-.modal-close { cursor: pointer; border: none; background: transparent; font-size: 16px; color: var(--text-muted); }
-
-/* Tabs inside Modal */
-.tab-bar { display: flex; border-bottom: 1px solid var(--border); background: var(--header-bg); padding: 0 8px; gap: 4px; }
-.tab-btn { padding: 6px 12px; font-size: 12px; font-weight: 500; cursor: pointer; border: none; background: transparent; color: var(--text-muted); border-bottom: 2px solid transparent; }
+.modal-box { width: 100%; max-width: 820px; max-height: 86vh; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; box-shadow: var(--shadow-lg); }
+.modal-title { padding: 12px 16px; border-bottom: 1px solid var(--border); font-size: 14px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.modal-body { padding: 16px; overflow: auto; flex: 1; font-size: 12.5px; }
+.modal-footer { padding: 10px 16px; background: var(--panel-2); border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; }
+.modal-close { cursor: pointer; border: none; background: transparent; color: var(--text-muted); width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; }
+.modal-close:hover { background: var(--header-bg); color: var(--text); }
+.modal-body table { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 11.5px; }
+.modal-body table thead tr { border-bottom: 1px solid var(--border); text-align: left; color: var(--text-muted); }
+.modal-body table tbody tr { border-bottom: 1px solid var(--border-light); }
+.modal-body h4 { font-size: 12.5px; margin-bottom: 8px; }
+.tab-bar { display: flex; border-bottom: 1px solid var(--border); padding: 0 12px; gap: 2px; overflow-x: auto; }
+.tab-btn { padding: 9px 12px; font-size: 12.5px; font-weight: 500; cursor: pointer; border: none; background: transparent; color: var(--text-muted); border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
 .tab-btn:hover { color: var(--text); }
 .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
 .tab-pane { display: none; }
 .tab-pane.active { display: block; }
-
-/* Follow TCP Stream Conversation styling */
-.stream-box { background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 12px; font-family: var(--font-mono); font-size: 12px; line-height: 1.5; max-height: 380px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; }
+.stream-box { background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 12px; font-family: var(--font-mono); font-size: 12px; line-height: 1.5; max-height: 400px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; user-select: text; }
 .stream-client { color: #DC2626; }
 .stream-server { color: #2563EB; }
 [data-theme="dark"] .stream-client { color: #F87171; }
 [data-theme="dark"] .stream-server { color: #60A5FA; }
+.shortcut-grid { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: center; }
+.help-section + .help-section { margin-top: 16px; }
+.help-section h4 { margin-bottom: 6px; }
+.help-section ul { margin-left: 18px; color: var(--text-2); }
+.help-section li { margin: 2px 0; }
 
-/* Severity Badges for Expert Info */
-.badge-error { background: #FEE2E2; color: #DC2626; padding: 2px 6px; border-radius: 3px; font-weight: 600; font-size: 10px; }
-.badge-warn { background: #FEF3C7; color: #D97706; padding: 2px 6px; border-radius: 3px; font-weight: 600; font-size: 10px; }
-.badge-note { background: #E0F2FE; color: #0284C7; padding: 2px 6px; border-radius: 3px; font-weight: 600; font-size: 10px; }
-.badge-chat { background: #F3F4F6; color: #4B5563; padding: 2px 6px; border-radius: 3px; font-weight: 600; font-size: 10px; }
-[data-theme="dark"] .badge-error { background: #450A0A; color: #FCA5A5; }
-[data-theme="dark"] .badge-warn { background: #451A03; color: #FCD34D; }
-[data-theme="dark"] .badge-note { background: #082F49; color: #7DD3FC; }
-[data-theme="dark"] .badge-chat { background: #1F2937; color: #D1D5DB; }
+.toasts { position: fixed; right: 16px; bottom: 36px; z-index: 60; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.toast { pointer-events: auto; min-width: 260px; max-width: 420px; padding: 10px 13px; border-radius: 8px; background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--info); box-shadow: var(--shadow-lg); font-size: 12.5px; color: var(--text); animation: toastIn .18s ease-out; }
+.toast.ok { border-left-color: var(--ok); }
+.toast.warn { border-left-color: var(--warn); }
+.toast.bad { border-left-color: var(--bad); }
+@keyframes toastIn { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+@media (max-width: 900px) {
+  .brand-sub, .health .lbl { display: none; }
+  .topology { grid-template-columns: 1fr; }
+  .link { min-width: 0; }
+  .link-line { width: 2px; height: 18px; }
+  .link-line:after { display: none; }
+  #ifaceSelect { width: 180px; }
+}
 </style>
 </head>
 <body>
 
-<!-- Menubar -->
-<div class="menubar">
-  <div class="menu-item" onclick="openFilePicker()">File</div>
-  <div class="menu-item" onclick="toggleMarkSelected()">Edit</div>
-  <div class="menu-item" onclick="toggleCapture()">Capture</div>
-  <div class="menu-item" onclick="followTcpStream()">Analyze</div>
-  <div class="menu-item" onclick="showStatsModal('proto')">Statistics</div>
-  <div class="menu-item" onclick="toggleTheme()">View</div>
-  <div class="menu-item" onclick="showAboutModal()">Help</div>
-</div>
+<!-- Icon sprite -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
+    <symbol id="i-restart" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></symbol>
+    <symbol id="i-stream" viewBox="0 0 24 24"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+    <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></symbol>
+    <symbol id="i-network" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></symbol>
+    <symbol id="i-router" viewBox="0 0 24 24"><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6.01 18H6M10.01 18H10M15 10v4M17.84 7.17a4 4 0 0 0-5.66 0M20.66 4.34a8 8 0 0 0-11.31 0"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-fin" viewBox="0 0 24 24"><path d="M2 18h20"/><path d="M5 18c2-6 6-11 14-14-2.5 5-2.5 10 0 14"/></symbol>
+  </defs>
+</svg>
 
-<!-- Toolbar -->
-<div class="toolbar">
+<!-- ============================ App header ============================ -->
+<header class="appbar">
   <div class="brand">
-    <svg viewBox="0 0 24 24">
-      <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14.5v-9l6 4.5-6 4.5z"/>
-    </svg>
-    Mini-Shark
-  </div>
-
-  <div class="tool-group">
-    <button id="btnStart" class="btn btn-primary" onclick="startCapture()" title="Start Live Packet Capture">
-      ▶ Start
-    </button>
-    <button id="btnStop" class="btn btn-danger" onclick="stopCapture()" title="Stop Live Packet Capture" disabled>
-      ■ Stop
-    </button>
-    <button id="btnRestart" class="btn" onclick="restartCapture()" title="Restart Live Capture">
-      🔄 Restart
-    </button>
-  </div>
-
-  <div class="tool-group">
-    <label style="font-size:11px;color:var(--text-muted);margin-right:2px">Interface:</label>
-    <select id="ifaceSelect" class="iface-select">
-      <option value="auto">Auto (Default Active NIC)</option>
-      <option value="Wi-Fi">Wi-Fi Wireless</option>
-      <option value="Ethernet">Ethernet LAN</option>
-      <option value="Loopback">Npcap Loopback Adapter</option>
-    </select>
-  </div>
-
-  <div class="tool-group">
-    <button class="btn" onclick="openFilePicker()" title="Open Saved PCAP File">
-      📁 Open PCAP
-    </button>
-    <input type="file" id="pcapFileInput" accept=".pcap,.pcapng" style="display:none" onchange="handlePcapFile(this)">
-    <button class="btn" onclick="exportCaptureJson()" title="Export Capture as JSON">
-      💾 Export
-    </button>
-    <button class="btn" onclick="toggleMarkSelected()" title="Mark/Unmark Selected Packet (★)">
-      ★ Mark
-    </button>
-    <button class="btn" onclick="followTcpStream()" title="Follow Bi-directional TCP Stream">
-      🌊 Follow Stream
-    </button>
-    <button class="btn" onclick="clearPackets()" title="Clear Packet Buffer">
-      🗑️ Clear
-    </button>
-  </div>
-
-  <div style="flex:1"></div>
-
-  <button id="btnStats" class="btn" onclick="showStatsModal('proto')">
-    📊 Statistics
-  </button>
-  <button id="btnTheme" class="btn" onclick="toggleTheme()">
-    🌙 Dark Mode
-  </button>
-</div>
-
-<!-- Display Filter Bar -->
-<div class="filterbar">
-  <svg class="filter-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"/>
-  </svg>
-  
-  <div id="filterWrap" class="filter-input-wrap">
-    <input id="filterInput" class="filter-input" placeholder="Apply a display filter ... e.g. tcp, ip.addr == 192.168.1.1, tcp.port == 443, tcp.flags.syn == 1, http, dns" autocomplete="off" spellcheck="false">
-    <button class="filter-btn" onclick="clearFilter()" title="Clear Filter">✕</button>
-    <button class="filter-btn" onclick="applyFilter()" title="Apply Filter">➔</button>
-  </div>
-
-  <div class="chips">
-    <button class="chip active" onclick="setChipFilter('')">All</button>
-    <button class="chip" onclick="setChipFilter('tcp')">TCP</button>
-    <button class="chip" onclick="setChipFilter('udp')">UDP</button>
-    <button class="chip" onclick="setChipFilter('http')">HTTP</button>
-    <button class="chip" onclick="setChipFilter('dns')">DNS</button>
-    <button class="chip" onclick="setChipFilter('icmp')">ICMP</button>
-    <button class="chip" onclick="setChipFilter('arp')">ARP</button>
-    <button class="chip" onclick="setChipFilter('tls')">TLS</button>
-    <button class="chip" onclick="setChipFilter('dhcp')">DHCP</button>
-  </div>
-</div>
-
-<!-- Main 3-Pane Interface -->
-<div class="main-panes">
-  <!-- Pane 1: Packet Table -->
-  <div class="pane-table">
-    <div class="table-scroll" id="tableScroll">
-      <table class="packet-table" id="packetTable">
-        <thead>
-          <tr>
-            <th style="width:30px;text-align:center">★</th>
-            <th style="width:55px">No.</th>
-            <th style="width:90px">Time</th>
-            <th style="width:140px">Source</th>
-            <th style="width:140px">Destination</th>
-            <th style="width:75px">Protocol</th>
-            <th style="width:65px">Length</th>
-            <th>Info</th>
-          </tr>
-        </thead>
-        <tbody id="packetListBody"></tbody>
-      </table>
+    <div class="brand-logo"><svg><use href="#i-fin"/></svg></div>
+    <div>
+      <div class="brand-name">Mini-Shark</div>
+      <div class="brand-sub">Network Protocol Analyzer</div>
     </div>
   </div>
 
-  <div class="splitter-h"></div>
+  <nav class="workspace-tabs" role="tablist">
+    <button class="ws-tab active" data-view="analyzer" onclick="switchView('analyzer')" title="Live capture, PCAP files, protocol tree and hex dump (Alt+1)">
+      <svg class="icon"><use href="#i-list"/></svg> Packet Analyzer
+    </button>
+    <button class="ws-tab" data-view="tracing" onclick="switchView('tracing')" title="Multi-probe latency and packet-loss tracing (Alt+2)">
+      <svg class="icon"><use href="#i-network"/></svg> Distributed Tracing
+    </button>
+    <button class="ws-tab" data-view="captures" onclick="switchView('captures')" title="Stored captures, flows and flow queries (Alt+3)">
+      <svg class="icon"><use href="#i-database"/></svg> Saved Captures
+    </button>
+    <button class="ws-tab" data-view="alerts" onclick="switchView('alerts')" title="Diagnostic alerts (Alt+4)">
+      <svg class="icon"><use href="#i-bell"/></svg> Alerts <span id="alertCount" class="count hidden">0</span>
+    </button>
+  </nav>
 
-  <!-- Lower Split: Tree on left, Hex on right -->
-  <div class="pane-lower">
-    <!-- Pane 2: Protocol Tree -->
-    <div class="pane-tree">
-      <div class="pane-header">
-        <span id="treeHeaderTitle">Packet Details</span>
-        <span id="treePacketIndex" style="font-family:var(--font-mono);font-size:10px">No selection</span>
+  <div class="appbar-right">
+    <span class="health" id="healthApi" title="Mini-Shark backend API"><span class="dot" id="dotApi"></span><span class="lbl">API</span> <span id="txtApi">…</span></span>
+    <span class="health" id="healthProbes" title="Probes connected to the E3 telemetry hub (TCP :9000)"><span class="dot" id="dotProbes"></span><span class="lbl">Probes</span> <span id="txtProbes">0</span></span>
+    <span class="health" id="healthSensors" title="Remote router sensors streaming raw frames"><span class="dot" id="dotSensors"></span><span class="lbl">Sensors</span> <span id="txtSensors">0</span></span>
+    <button id="btnTheme" class="btn btn-ghost btn-icon" onclick="toggleTheme()" title="Toggle light / dark theme (Ctrl+Shift+L)">
+      <svg class="icon" id="themeIcon"><use href="#i-moon"/></svg>
+    </button>
+    <button class="btn btn-ghost btn-icon" onclick="showAboutModal()" title="Help, filter syntax and keyboard shortcuts (F1)">
+      <svg class="icon"><use href="#i-help"/></svg>
+    </button>
+  </div>
+</header>
+
+<!-- ============================ View 1: Packet analyzer ============================ -->
+<section class="view active" id="view-analyzer">
+  <div class="toolbar">
+    <div class="tgroup">
+      <span class="tgroup-label">Capture</span>
+      <div class="tgroup-row">
+        <button id="btnStart" class="btn btn-primary" onclick="startCapture()" title="Start live capture on the selected source (Ctrl+E)">
+          <svg class="icon"><use href="#i-play"/></svg> Start
+        </button>
+        <button id="btnStop" class="btn btn-danger" onclick="stopCapture()" title="Stop live capture (Ctrl+E)" disabled>
+          <svg class="icon"><use href="#i-stop"/></svg> Stop
+        </button>
+        <button id="btnRestart" class="btn" onclick="restartCapture()" title="Clear the list and restart capture (Ctrl+R)">
+          <svg class="icon"><use href="#i-restart"/></svg> Restart
+        </button>
       </div>
-      <div class="tree-content" id="treeContent">
-        <div style="color:var(--text-muted);padding:20px;text-align:center">
-          Select a packet from the list above to view dissected protocol layers.
+    </div>
+
+    <div class="tgroup">
+      <span class="tgroup-label">Source</span>
+      <div class="tgroup-row">
+        <select id="ifaceSelect" class="select" title="Local network interface or connected remote router sensor">
+          <option value="auto">Auto (default active NIC)</option>
+        </select>
+        <button class="btn btn-icon" onclick="refreshInterfaces(true)" title="Refresh interfaces and sensors">
+          <svg class="icon"><use href="#i-refresh"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="tgroup">
+      <span class="tgroup-label">File</span>
+      <div class="tgroup-row">
+        <button class="btn" onclick="openFilePicker()" title="Open and analyze a .pcap / .pcapng file (Ctrl+O)">
+          <svg class="icon"><use href="#i-folder"/></svg> Open PCAP
+        </button>
+        <input type="file" id="pcapFileInput" accept=".pcap,.pcapng,.cap" style="display:none" onchange="handlePcapFile(this)">
+        <div class="dropdown" id="exportMenu">
+          <button class="btn" onclick="toggleDropdown('exportMenu', event)" title="Export the packets in the list">
+            <svg class="icon"><use href="#i-download"/></svg> Export <svg class="icon icon-sm"><use href="#i-chevron"/></svg>
+          </button>
+          <div class="dropdown-menu">
+            <button class="dropdown-item" onclick="exportCaptureJson()"><svg class="icon"><use href="#i-download"/></svg> All packets as JSON</button>
+            <button class="dropdown-item" onclick="exportCaptureText()"><svg class="icon"><use href="#i-list"/></svg> Packet summary as text</button>
+            <button class="dropdown-item" onclick="exportCaptureJson(true)"><svg class="icon"><use href="#i-filter"/></svg> Displayed (filtered) packets as JSON</button>
+          </div>
         </div>
       </div>
     </div>
 
-    <!-- Pane 3: Hex Dump & ASCII -->
-    <div class="pane-hex">
-      <div class="pane-header">
-        <span>Packet Bytes (16-Byte Hex & ASCII)</span>
-        <span id="hexByteLength" style="font-family:var(--font-mono);font-size:10px">0 bytes</span>
+    <div class="tgroup">
+      <span class="tgroup-label">Analyze</span>
+      <div class="tgroup-row">
+        <button class="btn" onclick="toggleMarkSelected()" title="Mark / unmark the selected packet (Ctrl+M)">
+          <svg class="icon"><use href="#i-star"/></svg> Mark
+        </button>
+        <button class="btn" onclick="followTcpStream()" title="Show the full TCP conversation of the selected packet (Ctrl+Alt+Shift+T)">
+          <svg class="icon"><use href="#i-stream"/></svg> Follow Stream
+        </button>
+        <button id="btnStats" class="btn" onclick="showStatsModal('proto')" title="Protocol hierarchy, conversations, I/O graph and expert info (Ctrl+Shift+S)">
+          <svg class="icon"><use href="#i-chart"/></svg> Statistics
+        </button>
+        <button class="btn btn-danger" onclick="clearPackets()" title="Clear the packet list">
+          <svg class="icon"><use href="#i-trash"/></svg> Clear
+        </button>
       </div>
-      <div class="hex-content" id="hexContent">
-        <div style="color:var(--text-muted);padding:20px;text-align:center">
-          Raw packet bytes will appear here with synchronized tree highlighting.
+    </div>
+  </div>
+
+  <!-- Display Filter Bar -->
+  <div class="filterbar">
+    <span class="filter-label"><svg class="icon"><use href="#i-filter"/></svg> Display filter</span>
+    <div id="filterWrap" class="filter-input-wrap" title="Press Enter to apply, Esc to clear. Click ? in the header for the full syntax.">
+      <input id="filterInput" class="filter-input" placeholder="e.g.  tcp   ·   ip.addr == 192.168.1.10   ·   tcp.port == 443 and ip.src == 10.0.0.1   ·   frame.len > 1000" autocomplete="off" spellcheck="false">
+      <button class="btn btn-ghost btn-icon btn-sm" onclick="clearFilter()" title="Clear filter (Esc)"><svg class="icon"><use href="#i-x"/></svg></button>
+      <button class="btn btn-primary btn-sm" onclick="applyFilter()" title="Apply filter (Enter)">Apply <svg class="icon icon-sm"><use href="#i-arrow"/></svg></button>
+    </div>
+    <label class="proto-pick" title="Show only one protocol (sets the display filter)">
+      <span class="filter-label">Protocol</span>
+      <select id="protoSelect" class="select">
+        <option value="">All protocols</option>
+        <option value="tcp">TCP</option>
+        <option value="udp">UDP</option>
+        <option value="http">HTTP</option>
+        <option value="tls">TLS</option>
+        <option value="dns">DNS</option>
+        <option value="icmp">ICMP</option>
+        <option value="arp">ARP</option>
+        <option value="dhcp">DHCP</option>
+        <option value="tcp.analysis.retransmission">TCP retransmissions</option>
+        <option value="marked">★ Marked packets</option>
+        <option value="__custom" disabled hidden>Custom filter</option>
+      </select>
+    </label>
+  </div>
+
+  <!-- 3-pane analyzer -->
+  <div class="main-panes">
+    <div class="pane-table">
+      <div class="table-scroll" id="tableScroll">
+        <table class="packet-table" id="packetTable">
+          <thead>
+            <tr>
+              <th style="width:30px;text-align:center" title="Marked">★</th>
+              <th style="width:60px">No.</th>
+              <th style="width:100px">Time (s)</th>
+              <th style="width:170px">Source</th>
+              <th style="width:170px">Destination</th>
+              <th style="width:80px">Protocol</th>
+              <th style="width:70px">Length</th>
+              <th>Info</th>
+            </tr>
+          </thead>
+          <tbody id="packetListBody"></tbody>
+        </table>
+      </div>
+      <div class="empty-state hidden" id="noMatchState">
+        <svg class="big icon"><use href="#i-filter"/></svg>
+        <h3>No packets match “<span id="noMatchFilter"></span>”</h3>
+        <p>There are packets in the capture, but none of this type yet. Generate some matching traffic, or pick another protocol.</p>
+        <div class="actions">
+          <button class="btn btn-primary" onclick="clearFilter()"><svg class="icon"><use href="#i-x"/></svg> Show all packets</button>
+        </div>
+      </div>
+      <div class="empty-state" id="emptyState">
+        <svg class="big icon"><use href="#i-activity"/></svg>
+        <h3>No packets yet</h3>
+        <p>Choose a source above and press <b>Start</b> to capture live traffic (Administrator / root required), or open a saved <b>.pcap / .pcapng</b> file. In the 3-VM lab, pick the <b>Remote Sensor</b> source to see router traffic.</p>
+        <div class="actions">
+          <button class="btn btn-primary" onclick="startCapture()"><svg class="icon"><use href="#i-play"/></svg> Start capture</button>
+          <button class="btn" onclick="openFilePicker()"><svg class="icon"><use href="#i-folder"/></svg> Open PCAP</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="splitter-h" title="Drag to resize"></div>
+
+    <div class="pane-lower">
+      <div class="pane-tree">
+        <div class="pane-header">
+          <span id="treeHeaderTitle">Packet details</span>
+          <span class="pane-tools">
+            <span id="treePacketIndex" class="mono">No selection</span>
+            <button class="btn btn-ghost" onclick="setTreeExpanded(true)" title="Expand every layer">Expand all</button>
+            <button class="btn btn-ghost" onclick="setTreeExpanded(false)" title="Collapse every layer">Collapse all</button>
+          </span>
+        </div>
+        <div class="tree-content" id="treeContent">
+          <div class="placeholder">Select a packet to see its decoded protocol layers. Hover a field to highlight its bytes.</div>
+        </div>
+      </div>
+      <div class="pane-hex">
+        <div class="pane-header">
+          <span>Packet bytes</span>
+          <span id="hexByteLength" class="mono">0 bytes</span>
+        </div>
+        <div class="hex-content" id="hexContent">
+          <div class="placeholder">Raw bytes (hex + ASCII) of the selected packet appear here.</div>
         </div>
       </div>
     </div>
   </div>
-</div>
+</section>
 
-<!-- Bottom Status Bar -->
-<div class="statusbar">
-  <div class="status-left">
-    <span><span id="statusDot" class="status-dot"></span> <span id="statusText">Ready · Select an interface and click ▶ Start</span></span>
-    <span>Packets: <b id="statTotal">0</b></span>
-    <span>Displayed: <b id="statDisplayed">0</b> (<span id="statPct">100.0%</span>)</span>
-    <span>Interface: <span id="statIface" class="mono">Auto</span></span>
-  </div>
-  <div>
-    <span>Profile: Default · Mini-Shark Wireshark Engine</span>
-  </div>
-</div>
+<!-- ============================ View 2: Distributed tracing ============================ -->
+<section class="view" id="view-tracing">
+  <div class="view-scroll">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title"><svg class="icon"><use href="#i-network"/></svg> Probe topology</div>
+          <div class="card-sub">Client → Router → Server path. Probes stream 24-byte fingerprints to the hub on TCP :9000.</div>
+        </div>
+        <div class="card-actions">
+          <span class="badge badge-neutral" id="wsBadge">Live feed: connecting…</span>
+          <button class="btn btn-sm" onclick="refreshTracing()" title="Reload stats now"><svg class="icon"><use href="#i-refresh"/></svg> Refresh</button>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="topology">
+          <div class="node" id="nodeClient">
+            <div class="node-head"><svg class="icon"><use href="#i-laptop"/></svg> Client <span class="dot" id="dotClient"></span></div>
+            <div class="node-role">Ingress probe (1, 11+)</div>
+            <div class="node-meta" id="metaClient">offline</div>
+          </div>
+          <div class="link">
+            <div class="link-name">Link 1</div>
+            <div class="link-line"></div>
+            <div class="link-drops" id="link1Drops">0 drops</div>
+          </div>
+          <div class="node" id="nodeRouter">
+            <div class="node-head"><svg class="icon"><use href="#i-router"/></svg> Router <span class="dot" id="dotRouter"></span></div>
+            <div class="node-role">Transit probe (10)</div>
+            <div class="node-meta" id="metaRouter">offline</div>
+          </div>
+          <div class="link">
+            <div class="link-name">Link 2</div>
+            <div class="link-line"></div>
+            <div class="link-drops" id="link2Drops">0 drops</div>
+          </div>
+          <div class="node" id="nodeServer">
+            <div class="node-head"><svg class="icon"><use href="#i-server"/></svg> Server <span class="dot" id="dotServer"></span></div>
+            <div class="node-role">Egress probe (2)</div>
+            <div class="node-meta" id="metaServer">offline</div>
+          </div>
+        </div>
+        <div class="callout" id="probeHint" style="margin-top:12px">
+          <svg class="icon"><use href="#i-info"/></svg>
+          <div>No probes connected. Start one on each machine, for example
+            <code>python run_probe.py --role client --server <span class="hubAddr">SERVER_IP</span>:9000</code>,
+            <code>--role router</code> on the router and <code>--role server</code> on the server.</div>
+        </div>
+      </div>
+    </div>
 
-<!-- Follow TCP Stream Modal (Wireshark §8) -->
-<div id="tcpStreamModal" class="modal-bg">
-  <div class="modal-box" style="max-width:780px">
+    <div class="kpis">
+      <div class="kpi good"><div class="kpi-label">Matched</div><div class="kpi-value" id="kMatched">0</div><div class="kpi-note">seen at both ends</div></div>
+      <div class="kpi bad"><div class="kpi-label">Lost</div><div class="kpi-value" id="kLost">0</div><div class="kpi-note">not seen at server</div></div>
+      <div class="kpi" id="kLossCard"><div class="kpi-label">Loss rate</div><div class="kpi-value" id="kLoss">0%</div><div class="kpi-note">lost ÷ total</div></div>
+      <div class="kpi"><div class="kpi-label">Avg delay</div><div class="kpi-value" id="kAvg">0 ms</div><div class="kpi-note">one-way ΔT</div></div>
+      <div class="kpi"><div class="kpi-label">Max delay</div><div class="kpi-value" id="kMax">0 ms</div><div class="kpi-note">worst ΔT</div></div>
+      <div class="kpi"><div class="kpi-label">Server-only</div><div class="kpi-value" id="kP2">0</div><div class="kpi-note">no client report</div></div>
+      <div class="kpi"><div class="kpi-label">In flight</div><div class="kpi-value" id="kInflight">0</div><div class="kpi-note">waiting ≤ <span id="kTimeout">500</span> ms</div></div>
+    </div>
+
+    <div class="grid grid-2">
+      <div class="card" style="grid-column: 1 / -1">
+        <div class="card-head">
+          <div>
+            <div class="card-title"><svg class="icon"><use href="#i-activity"/></svg> Correlation feed</div>
+            <div class="card-sub">Each row is one packet traced across probes. Newest first.</div>
+          </div>
+          <div class="card-actions">
+            <select id="corrStateFilter" class="select" onchange="renderCorrFeed()" title="Show only one match state">
+              <option value="">All states</option>
+              <option value="matched">Matched</option>
+              <option value="unmatched">Lost</option>
+              <option value="late">Late</option>
+              <option value="probe2_only">Server-only</option>
+            </select>
+            <button class="btn btn-sm" onclick="pauseCorrFeed()" id="btnCorrPause" title="Freeze the feed"><svg class="icon"><use href="#i-stop"/></svg> Pause</button>
+            <button class="btn btn-sm btn-primary" onclick="runLiveDiagnostics()" title="Run packet-loss, bufferbloat and app-freeze rules on the latest records"><svg class="icon"><use href="#i-activity"/></svg> Run diagnostics</button>
+          </div>
+        </div>
+        <div class="card-body flush table-wrap">
+          <table class="data">
+            <thead><tr><th>Time</th><th>Fingerprint</th><th>Proto</th><th>Client probe</th><th>State</th><th class="num">Delay</th><th>Router</th><th>Drop link</th></tr></thead>
+            <tbody id="corrBody"><tr class="empty-row"><td colspan="8">Waiting for correlation records…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title"><svg class="icon"><use href="#i-laptop"/></svg> Connected probes</div>
+            <div class="card-sub">Telemetry connections on TCP :9000</div>
+          </div>
+        </div>
+        <div class="card-body flush table-wrap">
+          <table class="data">
+            <thead><tr><th>Probe</th><th>Role</th><th>IP</th><th class="num">Records</th><th>Last seen</th></tr></thead>
+            <tbody id="probesBody"><tr class="empty-row"><td colspan="5">No probes connected</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title"><svg class="icon"><use href="#i-router"/></svg> Remote packet sensors</div>
+            <div class="card-sub">Raw-frame sensors (router_sensor.py) on <span class="code">/ws/sensor</span></div>
+          </div>
+        </div>
+        <div class="card-body flush table-wrap">
+          <table class="data">
+            <thead><tr><th>Sensor</th><th>Interface</th><th>IP</th><th class="num">Frames</th><th></th></tr></thead>
+            <tbody id="sensorsBody"><tr class="empty-row"><td colspan="5">No sensors connected</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ View 3: Saved captures ============================ -->
+<section class="view" id="view-captures">
+  <div class="view-scroll">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title"><svg class="icon"><use href="#i-database"/></svg> Stored captures</div>
+          <div class="card-sub">Uploaded PCAP files and saved live captures in <span class="code">mini_shark.db</span></div>
+        </div>
+        <div class="card-actions">
+          <button class="btn btn-sm" onclick="openFilePicker()"><svg class="icon"><use href="#i-folder"/></svg> Upload PCAP</button>
+          <button class="btn btn-sm" onclick="loadCaptures()"><svg class="icon"><use href="#i-refresh"/></svg> Refresh</button>
+        </div>
+      </div>
+      <div class="card-body flush table-wrap">
+        <table class="data">
+          <thead><tr><th class="num">ID</th><th>Name</th><th class="num">Packets</th><th>Stored at</th><th style="width:330px">Actions</th></tr></thead>
+          <tbody id="capturesBody"><tr class="empty-row"><td colspan="5">Loading…</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title"><svg class="icon"><use href="#i-search"/></svg> Flow query</div>
+          <div class="card-sub">Search stored 5-tuple flows. Fields: <span id="queryFields" class="mono">…</span></div>
+        </div>
+      </div>
+      <div class="card-body" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <select id="queryCapture" class="select" title="Limit the query to one capture"><option value="">All captures</option></select>
+        <input id="queryInput" class="input mono" style="flex:1;min-width:280px" placeholder='protocol == "TCP" && bytes > 1000   ·   ip.src startswith "10.0."   ·   tcp.port == 443' spellcheck="false">
+        <button class="btn btn-primary" onclick="runFlowQuery()"><svg class="icon"><use href="#i-search"/></svg> Run query</button>
+      </div>
+      <div class="card-body flush table-wrap" style="border-top:1px solid var(--border-light)">
+        <table class="data">
+          <thead><tr><th class="num">Flow</th><th>Protocol</th><th>Address A</th><th class="num">Port A</th><th>Address B</th><th class="num">Port B</th><th class="num">Packets</th><th class="num">Bytes</th><th class="num">Duration</th></tr></thead>
+          <tbody id="flowsBody"><tr class="empty-row"><td colspan="9">Run a query, or click “Flows” on a capture above.</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ View 4: Alerts ============================ -->
+<section class="view" id="view-alerts">
+  <div class="view-scroll">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title"><svg class="icon"><use href="#i-bell"/></svg> Diagnostic alerts</div>
+          <div class="card-sub">Packet loss (&gt; 5%), bufferbloat (rising ΔT), application freeze (avg ΔT &gt; 150 ms) and DNS exfiltration (entropy &gt; 4.2 bits)</div>
+        </div>
+        <div class="card-actions">
+          <select id="alertCategory" class="select" onchange="loadAlerts()">
+            <option value="">All categories</option>
+            <option value="PACKET_LOSS">Packet loss</option>
+            <option value="BUFFERBLOAT">Bufferbloat</option>
+            <option value="APP_FREEZE">App freeze</option>
+            <option value="DNS_EXFIL_SUSPECTED">DNS exfiltration</option>
+          </select>
+          <button class="btn btn-sm" onclick="runLiveDiagnostics()"><svg class="icon"><use href="#i-activity"/></svg> Diagnose live traffic</button>
+          <button class="btn btn-sm" onclick="loadAlerts()"><svg class="icon"><use href="#i-refresh"/></svg> Refresh</button>
+        </div>
+      </div>
+      <div class="card-body flush table-wrap" style="max-height:none">
+        <table class="data">
+          <thead><tr><th>Severity</th><th>Category</th><th>Confidence</th><th>Detected</th><th>Metrics</th><th>Recommended action</th></tr></thead>
+          <tbody id="alertsBody"><tr class="empty-row"><td colspan="6">Loading…</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ Status bar ============================ -->
+<footer class="statusbar">
+  <span><span id="statusDot" class="dot"></span> <span id="statusText">Ready · choose a source and press Start</span></span>
+  <span class="status-sep"></span>
+  <span>Packets <b id="statTotal">0</b></span>
+  <span>Displayed <b id="statDisplayed">0</b> (<span id="statPct">100.0%</span>)</span>
+  <span>Marked <b id="statMarked">0</b></span>
+  <span class="status-sep"></span>
+  <span>Source <b id="statIface" class="mono">auto</b></span>
+  <div class="status-right">
+    <span id="statSelected">No packet selected</span>
+    <span class="kbd">F1 help</span>
+  </div>
+</footer>
+
+<!-- ============================ Follow TCP stream modal ============================ -->
+<div id="tcpStreamModal" class="modal-bg" onclick="if(event.target===this)closeTcpStreamModal()">
+  <div class="modal-box" style="max-width:800px">
     <div class="modal-title">
-      <span id="streamModalTitle">🌊 Follow TCP Stream</span>
-      <button class="modal-close" onclick="closeTcpStreamModal()">&times;</button>
+      <span id="streamModalTitle">Follow TCP Stream</span>
+      <button class="modal-close" onclick="closeTcpStreamModal()" title="Close (Esc)"><svg class="icon"><use href="#i-x"/></svg></button>
     </div>
     <div class="modal-body">
-      <div style="display:flex;justify-content:space-between;margin-bottom:8px;font-size:11px;color:var(--text-muted)">
-        <span id="streamMeta">Reconstructing bi-directional TCP conversation...</span>
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;font-size:12px;color:var(--text-muted)">
+        <span id="streamMeta">Reconstructing conversation…</span>
         <span>
-          <span style="color:#DC2626;font-weight:600">■ Client &rarr; Server</span> &nbsp;
-          <span style="color:#2563EB;font-weight:600">■ Server &rarr; Client</span>
+          <span class="stream-client" style="font-weight:600">■ Client → Server</span> &nbsp;
+          <span class="stream-server" style="font-weight:600">■ Server → Client</span>
         </span>
       </div>
       <div id="streamContent" class="stream-box"></div>
     </div>
     <div class="modal-footer">
-      <button class="btn btn-primary" onclick="filterToCurrentStream()">🔍 Filter to this Stream</button>
-      <button class="btn" onclick="copyStreamContent()">📋 Copy</button>
+      <button class="btn btn-primary" onclick="filterToCurrentStream()"><svg class="icon"><use href="#i-filter"/></svg> Filter to this stream</button>
+      <button class="btn" onclick="copyStreamContent()">Copy text</button>
       <button class="btn" onclick="closeTcpStreamModal()">Close</button>
     </div>
   </div>
 </div>
 
-<!-- 4-Tab Statistics & Analysis Modal (Wireshark §15, §17, §18) -->
-<div id="statsModal" class="modal-bg">
-  <div class="modal-box" style="max-width:850px">
+<!-- ============================ Statistics modal ============================ -->
+<div id="statsModal" class="modal-bg" onclick="if(event.target===this)closeStatsModal()">
+  <div class="modal-box" style="max-width:900px">
     <div class="modal-title">
-      <span>📊 Wireshark Traffic &amp; Conversation Analysis</span>
-      <button class="modal-close" onclick="closeStatsModal()">&times;</button>
+      <span>Traffic statistics</span>
+      <button class="modal-close" onclick="closeStatsModal()" title="Close (Esc)"><svg class="icon"><use href="#i-x"/></svg></button>
     </div>
     <div class="tab-bar">
-      <button id="tabBtnProto" class="tab-btn active" onclick="switchStatsTab('proto')">Protocol Hierarchy</button>
-      <button id="tabBtnConv" class="tab-btn" onclick="switchStatsTab('conv')">Conversations &amp; Endpoints</button>
-      <button id="tabBtnIo" class="tab-btn" onclick="switchStatsTab('io')">I/O Graphs &amp; Packet Lengths</button>
-      <button id="tabBtnExpert" class="tab-btn" onclick="switchStatsTab('expert')">⚠️ Expert Information</button>
+      <button id="tabBtnProto" class="tab-btn active" onclick="switchStatsTab('proto')">Protocol hierarchy</button>
+      <button id="tabBtnConv" class="tab-btn" onclick="switchStatsTab('conv')">Conversations &amp; endpoints</button>
+      <button id="tabBtnIo" class="tab-btn" onclick="switchStatsTab('io')">I/O graph &amp; packet lengths</button>
+      <button id="tabBtnExpert" class="tab-btn" onclick="switchStatsTab('expert')">Expert information</button>
     </div>
     <div class="modal-body">
-      <!-- Tab 1: Protocol Hierarchy -->
       <div id="tabContentProto" class="tab-pane active">
-        <h4 style="margin-bottom:8px">Protocol Hierarchy Breakdown</h4>
-        <table style="width:100%;border-collapse:collapse;font-family:var(--font-mono);font-size:11.5px">
-          <thead>
-            <tr style="border-bottom:1px solid var(--border);text-align:left;color:var(--text-muted)">
-              <th style="padding:5px">Protocol</th>
-              <th style="padding:5px">Packets</th>
-              <th style="padding:5px">Percent (%)</th>
-              <th style="padding:5px">Bytes</th>
-              <th style="padding:5px">Byte (%)</th>
-            </tr>
-          </thead>
+        <h4>Protocol hierarchy</h4>
+        <table>
+          <thead><tr><th style="padding:6px">Protocol</th><th style="padding:6px">Packets</th><th style="padding:6px">Percent</th><th style="padding:6px">Bytes</th><th style="padding:6px">Byte share</th></tr></thead>
           <tbody id="protoStatsBody"></tbody>
         </table>
       </div>
-
-      <!-- Tab 2: Conversations & Endpoints -->
       <div id="tabContentConv" class="tab-pane">
-        <h4 style="margin-bottom:8px">Active Conversations (5-Tuple Pairs)</h4>
-        <table style="width:100%;border-collapse:collapse;font-family:var(--font-mono);font-size:11.5px;margin-bottom:16px">
-          <thead>
-            <tr style="border-bottom:1px solid var(--border);text-align:left;color:var(--text-muted)">
-              <th style="padding:5px">Proto</th>
-              <th style="padding:5px">Address A</th>
-              <th style="padding:5px">Port A</th>
-              <th style="padding:5px">Address B</th>
-              <th style="padding:5px">Port B</th>
-              <th style="padding:5px">Packets</th>
-              <th style="padding:5px">Bytes</th>
-            </tr>
-          </thead>
+        <h4>Conversations (5-tuple)</h4>
+        <table style="margin-bottom:18px">
+          <thead><tr><th style="padding:6px">Proto</th><th style="padding:6px">Address A</th><th style="padding:6px">Port A</th><th style="padding:6px">Address B</th><th style="padding:6px">Port B</th><th style="padding:6px">Packets</th><th style="padding:6px">Bytes</th></tr></thead>
           <tbody id="flowStatsBody"></tbody>
         </table>
-
-        <h4 style="margin-bottom:8px">Endpoints (Active Hosts)</h4>
-        <table style="width:100%;border-collapse:collapse;font-family:var(--font-mono);font-size:11.5px">
-          <thead>
-            <tr style="border-bottom:1px solid var(--border);text-align:left;color:var(--text-muted)">
-              <th style="padding:5px">Host IP</th>
-              <th style="padding:5px">Packets Transmitted</th>
-              <th style="padding:5px">Bytes Transmitted</th>
-              <th style="padding:5px">Share (%)</th>
-            </tr>
-          </thead>
+        <h4>Endpoints (by source address)</h4>
+        <table>
+          <thead><tr><th style="padding:6px">Host</th><th style="padding:6px">Packets sent</th><th style="padding:6px">Bytes sent</th><th style="padding:6px">Share</th></tr></thead>
           <tbody id="endpointStatsBody"></tbody>
         </table>
       </div>
-
-      <!-- Tab 3: I/O Graphs & Packet Length Distribution -->
       <div id="tabContentIo" class="tab-pane">
-        <h4 style="margin-bottom:8px">I/O Rate Graph (Packets / Second)</h4>
-        <div id="ioGraphContainer" style="width:100%;height:140px;background:var(--bg);border:1px solid var(--border);border-radius:4px;margin-bottom:16px;display:flex;align-items:center;justify-content:center">
+        <h4>I/O rate (packets per time slice)</h4>
+        <div id="ioGraphContainer" style="width:100%;height:150px;background:var(--panel-2);border:1px solid var(--border);border-radius:6px;margin-bottom:18px;padding:6px">
           <svg id="ioGraphSvg" width="100%" height="100%" style="overflow:visible"></svg>
         </div>
-
-        <h4 style="margin-bottom:8px">Packet Length Distribution</h4>
-        <table style="width:100%;border-collapse:collapse;font-family:var(--font-mono);font-size:11.5px">
-          <thead>
-            <tr style="border-bottom:1px solid var(--border);text-align:left;color:var(--text-muted)">
-              <th style="padding:5px">Packet Size Range</th>
-              <th style="padding:5px">Count</th>
-              <th style="padding:5px">Percent (%)</th>
-              <th style="padding:5px;width:40%">Distribution Histogram</th>
-            </tr>
-          </thead>
+        <h4>Packet length distribution</h4>
+        <table>
+          <thead><tr><th style="padding:6px">Size range</th><th style="padding:6px">Count</th><th style="padding:6px">Percent</th><th style="padding:6px;width:40%">Distribution</th></tr></thead>
           <tbody id="lengthStatsBody"></tbody>
         </table>
       </div>
-
-      <!-- Tab 4: Expert Information -->
       <div id="tabContentExpert" class="tab-pane">
-        <h4 style="margin-bottom:8px">Expert Information &amp; Anomaly Detection</h4>
-        <div style="font-size:11px;color:var(--text-muted);margin-bottom:10px">Click any group below to apply the display filter and inspect the underlying packets.</div>
-        <table style="width:100%;border-collapse:collapse;font-family:var(--font-mono);font-size:11.5px">
-          <thead>
-            <tr style="border-bottom:1px solid var(--border);text-align:left;color:var(--text-muted)">
-              <th style="padding:5px">Severity</th>
-              <th style="padding:5px">Group / Event</th>
-              <th style="padding:5px">Count</th>
-              <th style="padding:5px">Details / Guidance</th>
-            </tr>
-          </thead>
+        <h4>Expert information</h4>
+        <div class="muted" style="margin-bottom:10px">Click a row to filter the packet list to those packets.</div>
+        <table>
+          <thead><tr><th style="padding:6px">Severity</th><th style="padding:6px">Group</th><th style="padding:6px">Count</th><th style="padding:6px">Meaning</th></tr></thead>
           <tbody id="expertStatsBody"></tbody>
         </table>
       </div>
@@ -505,32 +933,79 @@ tr.packet-marked { background: var(--c-marked) !important; }
   </div>
 </div>
 
-<!-- About Modal -->
-<div id="aboutModal" class="modal-bg">
-  <div class="modal-box" style="max-width:520px">
+<!-- ============================ Help modal ============================ -->
+<div id="aboutModal" class="modal-bg" onclick="if(event.target===this)closeAboutModal()">
+  <div class="modal-box" style="max-width:720px">
     <div class="modal-title">
-      <span>About Mini-Shark</span>
-      <button class="modal-close" onclick="closeAboutModal()">&times;</button>
+      <span>Mini-Shark help</span>
+      <button class="modal-close" onclick="closeAboutModal()" title="Close (Esc)"><svg class="icon"><use href="#i-x"/></svg></button>
     </div>
-    <div class="modal-body" style="line-height:1.6">
-      <p><b>Mini-Shark: Network Protocol Analyzer &amp; Packet Dissector</b></p>
-      <p style="color:var(--text-muted);margin:8px 0">Built according to Wireshark specifications.</p>
-      <ul style="margin:12px 0 12px 20px">
-        <li><b>Engine E1:</b> Multi-interface capture (Wi-Fi, Ethernet, Loopback, Promiscuous) and PCAP/PCAPNG parser</li>
-        <li><b>Engine E2:</b> Multi-layer Protocol Dissection (Frame, Eth II, IPv4/v6, ARP, TCP, UDP, ICMP, DNS, HTTP, TLS, DHCP)</li>
-        <li><b>Engine E3:</b> Display Filter Engine &amp; Follow TCP Stream</li>
-        <li><b>Engine E4:</b> Statistics, Conversations, Endpoints, I/O Graphs, and Expert Info Diagnostics</li>
-      </ul>
-      <p style="font-size:11px;color:var(--text-muted)">Self-contained implementation running locally on single laptop.</p>
+    <div class="modal-body" style="line-height:1.55">
+      <div class="help-section">
+        <h4>Workspaces</h4>
+        <ul>
+          <li><b>Packet Analyzer</b> — live capture (local NIC or remote router sensor) and PCAP files, with protocol tree and hex dump.</li>
+          <li><b>Distributed Tracing</b> — probes on client / router / server report packet fingerprints; Mini-Shark matches them to measure one-way delay and locate drops on Link 1 or Link 2.</li>
+          <li><b>Saved Captures</b> — reopen stored captures, list their flows and query flows.</li>
+          <li><b>Alerts</b> — results of the four diagnostic rules.</li>
+        </ul>
+      </div>
+      <div class="help-section">
+        <h4>Display filter syntax</h4>
+        <div class="shortcut-grid mono" style="font-size:11.5px">
+          <span>tcp · udp · http · tls · dns · icmp · arp · dhcp</span><span class="muted" style="font-family:var(--font-sans)">protocol</span>
+          <span>ip.addr == 10.0.0.5</span><span class="muted" style="font-family:var(--font-sans)">source or destination</span>
+          <span>ip.src == … · ip.dst == …</span><span class="muted" style="font-family:var(--font-sans)">one direction</span>
+          <span>tcp.port == 443 · udp.port == 53</span><span class="muted" style="font-family:var(--font-sans)">either port</span>
+          <span>tcp.flags.syn == 1 · tcp.flags.reset == 1</span><span class="muted" style="font-family:var(--font-sans)">TCP flags</span>
+          <span>tcp.analysis.retransmission</span><span class="muted" style="font-family:var(--font-sans)">same segment seen again</span>
+          <span>frame.len &gt; 1000</span><span class="muted" style="font-family:var(--font-sans)">==, &gt;, &lt;, &gt;=, &lt;=</span>
+          <span>marked</span><span class="muted" style="font-family:var(--font-sans)">starred packets</span>
+          <span>… and … · … or …</span><span class="muted" style="font-family:var(--font-sans)">combine (also &amp;&amp; / ||)</span>
+        </div>
+      </div>
+      <div class="help-section">
+        <h4>Keyboard shortcuts</h4>
+        <div class="shortcut-grid">
+          <span class="kbd">Ctrl+E</span><span>Start / stop capture</span>
+          <span class="kbd">Ctrl+R</span><span>Restart capture</span>
+          <span class="kbd">Ctrl+O</span><span>Open PCAP file</span>
+          <span class="kbd">Ctrl+/</span><span>Focus display filter</span>
+          <span class="kbd">Ctrl+M</span><span>Mark selected packet</span>
+          <span class="kbd">Ctrl+Shift+S</span><span>Statistics</span>
+          <span class="kbd">Ctrl+Alt+Shift+T</span><span>Follow TCP stream</span>
+          <span class="kbd">↑ / ↓</span><span>Previous / next packet</span>
+          <span class="kbd">Alt+1…4</span><span>Switch workspace</span>
+          <span class="kbd">Ctrl+Shift+L</span><span>Toggle dark mode</span>
+          <span class="kbd">Esc</span><span>Close dialog / clear filter</span>
+        </div>
+      </div>
+      <div class="help-section">
+        <h4>Engines</h4>
+        <ul>
+          <li><b>E1 Capture</b> — Npcap/Scapy (Windows), AF_PACKET (Linux), PCAP/PCAPNG reader.</li>
+          <li><b>E2 Dissection</b> — Ethernet, VLAN, ARP, IPv4/6, TCP, UDP, ICMP, DNS, HTTP, TLS, DHCP; BLAKE2b fingerprints and DNS entropy.</li>
+          <li><b>E3 Flows &amp; correlation</b> — 5-tuple flows and the multi-probe correlation hub (TCP :9000).</li>
+          <li><b>E4 Query &amp; diagnostics</b> — SQLite storage, flow query language and diagnostic rules.</li>
+        </ul>
+        <p class="muted" style="margin-top:8px">REST API reference: <a href="/docs" target="_blank" style="color:var(--accent)">/docs</a></p>
+      </div>
     </div>
   </div>
 </div>
+
+<!-- Toast notifications -->
+<div id="toasts" class="toasts" aria-live="polite"></div>
 
 <script>
 (() => {
   const $ = id => document.getElementById(id);
 
+  // ------------------------------------------------------------------
   // State
+  // ------------------------------------------------------------------
+  const MAX_PACKETS = 5000;      // bounded in-memory packet buffer
+  const MAX_ROWS = 2500;         // bounded DOM rows
   let packets = [];
   let nextPacketId = 1;
   let startTime = Date.now() / 1000;
@@ -541,8 +1016,9 @@ tr.packet-marked { background: var(--c-marked) !important; }
   let activeSessionId = null;
   let markedPacketIds = new Set();
   let currentStreamFilter = null;
+  const seenSegments = new Map();  // TCP segment key -> first packet id (retransmission detection)
 
-  // DOM Elements
+  // DOM
   const btnStart = $('btnStart');
   const btnStop = $('btnStop');
   const filterInput = $('filterInput');
@@ -552,212 +1028,264 @@ tr.packet-marked { background: var(--c-marked) !important; }
   const hexContent = $('hexContent');
   const tableScroll = $('tableScroll');
 
-  // Protocol Colors
   const PROTO_CLASSES = {
-    TCP: 'proto-tcp',
-    HTTP: 'proto-http',
-    DNS: 'proto-dns',
-    MDNS: 'proto-dns',
-    UDP: 'proto-udp',
-    ICMP: 'proto-icmp',
-    ARP: 'proto-arp',
-    TLS: 'proto-tls',
-    DHCP: 'proto-dhcp'
+    TCP: 'proto-tcp', HTTP: 'proto-http', DNS: 'proto-dns', MDNS: 'proto-dns',
+    UDP: 'proto-udp', ICMP: 'proto-icmp', ICMPV6: 'proto-icmp', ARP: 'proto-arp',
+    TLS: 'proto-tls', DHCP: 'proto-dhcp'
   };
 
-  // --- Live Capture Control ---
+  const PLACEHOLDER_TREE = '<div class="placeholder">Select a packet to see its decoded protocol layers. Hover a field to highlight its bytes.</div>';
+  const PLACEHOLDER_HEX = '<div class="placeholder">Raw bytes (hex + ASCII) of the selected packet appear here.</div>';
+
+  // ------------------------------------------------------------------
+  // Small helpers
+  // ------------------------------------------------------------------
+  function escapeHtml(s) {
+    return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function notify(message, kind = 'info', ms = 4200) {
+    const box = $('toasts');
+    const el = document.createElement('div');
+    el.className = `toast ${kind}`;
+    el.textContent = message;
+    box.appendChild(el);
+    setTimeout(() => el.remove(), ms);
+  }
+  window.notify = notify;
+
+  function setStatus(text, state) {
+    $('statusText').textContent = text;
+    const dot = $('statusDot');
+    dot.className = 'dot' + (state ? ' ' + state : '');
+  }
+
+  async function api(path, options) {
+    const res = await fetch(path, options);
+    let body = null;
+    try { body = await res.json(); } catch (e) { /* non-JSON */ }
+    if (!res.ok) {
+      const detail = body && (body.detail || body.message);
+      throw new Error(typeof detail === 'string' ? detail : `HTTP ${res.status}`);
+    }
+    return body;
+  }
+
+  function hexToBytes(hex) {
+    const out = new Array(hex.length >> 1);
+    for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
+    return out;
+  }
+
+  function fmtTime(ns) {
+    if (!ns) return '—';
+    const d = new Date(Number(ns) / 1e6);
+    return d.toLocaleTimeString([], { hour12: false }) + '.' + String(d.getMilliseconds()).padStart(3, '0');
+  }
+
+  function fmtNum(n) { return Number(n || 0).toLocaleString(); }
+
+  // ------------------------------------------------------------------
+  // Live capture control
+  // ------------------------------------------------------------------
+  function setCaptureUi(on) {
+    capturing = on;
+    btnStart.disabled = on;
+    btnStop.disabled = !on;
+    $('ifaceSelect').disabled = false;
+  }
+
   window.startCapture = function() {
     if (capturing) return;
-    
-    // Close any dangling previous connection
-    if (activeEventSource) {
-      activeEventSource.close();
-      activeEventSource = null;
-    }
+    if (activeEventSource) { activeEventSource.close(); activeEventSource = null; }
+    switchView('analyzer');
+    setCaptureUi(true);
+    setStatus('Connecting to capture stream…', 'warn');
 
-    capturing = true;
-    btnStart.disabled = true;
-    btnStart.setAttribute('disabled', 'true');
-    btnStop.disabled = false;
-    btnStop.removeAttribute('disabled');
-    btnStart.classList.add('active');
-    $('statusDot').classList.add('capturing');
-    $('statusDot').style.background = '#3B82F6';
-    $('statusText').textContent = 'Connecting live capture stream ...';
-    
     const iface = $('ifaceSelect').value;
     $('statIface').textContent = iface;
-
-    // Connect to backend live capture SSE stream
     const url = `/captures/stream?iface=${encodeURIComponent(iface === 'auto' ? '' : iface)}`;
+
     try {
       activeEventSource = new EventSource(url);
       activeEventSource.onmessage = e => {
-        try {
-          const data = JSON.parse(e.data);
-          if (data.type === 'started') {
-            activeSessionId = data.session_id;
-            $('statIface').textContent = data.interface || iface;
-            if (data.scapy === false) {
-              $('statusText').textContent = 'Error: Administrator privileges required for Npcap live packet capture.';
-              $('statusDot').style.background = '#EF4444';
-              window.stopCapture();
-            } else {
-              $('statusText').textContent = `Live Capturing on ${data.interface || iface}`;
-              $('statusDot').style.background = '#22C55E';
-            }
-          } else if (data.type === 'error') {
-            $('statusText').textContent = data.message || 'Capture Error';
-            $('statusDot').style.background = '#EF4444';
-            window.stopCapture();
-          } else if (data.src_ip || data.protocol) {
-            ingestPacket(data);
+        let data;
+        try { data = JSON.parse(e.data); } catch (err) { return; }
+        if (data.type === 'started') {
+          activeSessionId = data.session_id;
+          $('statIface').textContent = data.interface || iface;
+          if (data.scapy === false) {
+            window.stopCapture('Capture needs Administrator (Windows) or root (Linux) privileges.', 'bad');
+            notify('Live capture needs Administrator / root privileges. Restart Mini-Shark elevated.', 'bad', 7000);
+          } else {
+            setStatus(`Capturing on ${data.interface || iface}`, 'live');
           }
-        } catch (err) {}
-      };
-      activeEventSource.onerror = () => {
-        if (capturing) {
-          window.stopCapture('Capture connection closed. Click ▶ Start to resume.');
-          $('statusDot').style.background = '#EF4444';
+        } else if (data.type === 'error') {
+          window.stopCapture(data.message || 'Capture error', 'bad');
+          notify(data.message || 'Capture error', 'bad', 7000);
+        } else if (data.type === 'packet' || data.src_ip || data.protocol) {
+          ingestPacket(data);
         }
       };
+      activeEventSource.onerror = () => {
+        if (capturing) window.stopCapture('Capture connection closed · press Start to resume', 'bad');
+      };
     } catch (err) {
-      window.stopCapture('Capture failed to initialize. Run as Administrator.');
-      $('statusDot').style.background = '#EF4444';
+      window.stopCapture('Capture failed to start', 'bad');
     }
   };
 
-  window.stopCapture = function(statusMsg) {
-    capturing = false;
-    btnStart.disabled = false;
-    btnStart.removeAttribute('disabled');
-    btnStop.disabled = true;
-    btnStop.setAttribute('disabled', 'true');
-    btnStart.classList.remove('active');
-    $('statusDot').classList.remove('capturing');
-    $('statusDot').style.background = '#EAB308';
-    $('statusText').textContent = statusMsg || 'Capture Stopped · Click ▶ Start to resume';
-
+  window.stopCapture = function(statusMsg, state) {
+    setCaptureUi(false);
+    setStatus(statusMsg || 'Capture stopped · press Start to resume', state || 'warn');
     if (activeSessionId) {
-      fetch(`/captures/stream/stop?session_id=${encodeURIComponent(activeSessionId)}`).catch(()=>{});
+      fetch(`/captures/stream/stop?session_id=${encodeURIComponent(activeSessionId)}`).catch(() => {});
       activeSessionId = null;
     }
-    if (activeEventSource) {
-      activeEventSource.close();
-      activeEventSource = null;
-    }
-    if (window._simInterval) {
-      clearInterval(window._simInterval);
-      window._simInterval = null;
-    }
+    if (activeEventSource) { activeEventSource.close(); activeEventSource = null; }
   };
 
   window.toggleCapture = function() {
-    if (capturing) window.stopCapture();
-    else window.startCapture();
+    if (capturing) window.stopCapture(); else window.startCapture();
   };
 
   window.restartCapture = function() {
     window.stopCapture();
     window.clearPackets();
-    setTimeout(() => {
-      window.startCapture();
-    }, 200);
+    setTimeout(() => window.startCapture(), 200);
   };
 
   window.clearPackets = function() {
     packets = [];
     markedPacketIds.clear();
+    seenSegments.clear();
     nextPacketId = 1;
     startTime = Date.now() / 1000;
     selectedPacket = null;
     packetListBody.innerHTML = '';
-    treeContent.innerHTML = '<div style="color:var(--text-muted);padding:20px;text-align:center">Select a packet from the list above to view dissected protocol layers.</div>';
-    hexContent.innerHTML = '<div style="color:var(--text-muted);padding:20px;text-align:center">Raw packet bytes will appear here with synchronized tree highlighting.</div>';
+    treeContent.innerHTML = PLACEHOLDER_TREE;
+    hexContent.innerHTML = PLACEHOLDER_HEX;
     $('treePacketIndex').textContent = 'No selection';
     $('hexByteLength').textContent = '0 bytes';
+    $('statSelected').textContent = 'No packet selected';
     updateStatusBar();
   };
 
-  // --- Packet Ingestion & Dissection ---
-  function ingestPacket(p) {
-    if (!p.id) p.id = (p.index !== undefined ? p.index + 1 : nextPacketId++);
-    if (!p.timestamp) p.timestamp = Date.now() / 1000;
-    p.relTime = (p.timestamp - startTime).toFixed(6);
-    
-    // Ensure raw byte array exists: parse hex from wire if available
-    if (!p.raw_bytes && p.raw_hex) {
-      const bytes = [];
-      for (let i = 0; i < p.raw_hex.length; i += 2) {
-        bytes.push(parseInt(p.raw_hex.substr(i, 2), 16));
-      }
-      p.raw_bytes = bytes;
-    } else if (!p.raw_bytes) {
-      p.raw_bytes = [];
-    }
-    
-    packets.push(p);
-    if (packets.length > 5000) packets.shift(); // 5000 packets bounded buffer
+  // ------------------------------------------------------------------
+  // Packet ingestion
+  // ------------------------------------------------------------------
+  function fieldsOf(p, layerName) {
+    const l = (p.layers || []).find(x => x.name === layerName);
+    return l ? (l.fields || {}) : null;
+  }
 
-    if (matchesFilter(p, currentFilter)) {
-      renderPacketRow(p);
-      updateStatusBar();
+  function normalisePacket(p) {
+    // Fill summary fields from decoded layers when the source didn't (PCAP inspector)
+    const tcp = fieldsOf(p, 'TCP');
+    if (tcp) {
+      if (p.tcp_seq == null && tcp.seq != null) p.tcp_seq = tcp.seq;
+      if (!p.tcp_flags && tcp.flags != null) p.tcp_flags = tcp.flags;
+    }
+    if (!p.src_ip || !p.dst_ip) {
+      const arp = fieldsOf(p, 'ARP');
+      if (arp) { p.src_ip = p.src_ip || arp.src_ip || ''; p.dst_ip = p.dst_ip || arp.dst_ip || ''; }
     }
   }
 
-  // --- Wireshark Packet Table Rendering ---
+  function tagRetransmission(p) {
+    // Real detection: the same TCP segment (endpoints + seq + size) seen again.
+    if (p.tcp_seq == null || !p.src_ip) return;
+    const flags = Number(p.tcp_flags || 0);
+    const len = p.length || (p.raw_bytes ? p.raw_bytes.length : 0);
+    if ((flags & 0x002) === 0 && (flags & 0x001) === 0 && len <= 66) return; // bare ACKs repeat legitimately
+    const key = `${p.src_ip}:${p.src_port}>${p.dst_ip}:${p.dst_port}#${p.tcp_seq}/${len}/${flags & 0x7}`;
+    if (seenSegments.has(key)) {
+      p.is_retrans = true;
+      p.retrans_of = seenSegments.get(key);
+    } else {
+      seenSegments.set(key, p.id);
+      if (seenSegments.size > 20000) seenSegments.delete(seenSegments.keys().next().value);
+    }
+  }
+
+  function ingestPacket(p) {
+    if (!p.id) p.id = nextPacketId;
+    nextPacketId = Math.max(nextPacketId, p.id) + 1;
+    if (!p.timestamp) p.timestamp = Date.now() / 1000;
+    if (packets.length === 0 && !capturing) startTime = p.timestamp;
+    p.relTime = Math.max(0, p.timestamp - startTime).toFixed(6);
+    p.protocol = p.protocol || 'Ethernet';
+    if (!p.raw_bytes) p.raw_bytes = p.raw_hex ? hexToBytes(p.raw_hex) : [];
+    normalisePacket(p);
+    tagRetransmission(p);
+
+    packets.push(p);
+    if (packets.length > MAX_PACKETS) packets.shift();
+
+    if (matchesFilter(p, currentFilter)) {
+      renderPacketRow(p);
+      scheduleStatusUpdate();
+    } else {
+      scheduleStatusUpdate();
+    }
+  }
+
+  let statusPending = false;
+  function scheduleStatusUpdate() {
+    if (statusPending) return;
+    statusPending = true;
+    requestAnimationFrame(() => { statusPending = false; updateStatusBar(); });
+  }
+
+  // ------------------------------------------------------------------
+  // Packet table
+  // ------------------------------------------------------------------
   function renderPacketRow(p) {
     const isAtBottom = tableScroll.scrollHeight - tableScroll.clientHeight <= tableScroll.scrollTop + 80;
     const isMarked = markedPacketIds.has(p.id);
     const tr = document.createElement('tr');
     tr.id = `pkt-${p.id}`;
-    tr.className = `${PROTO_CLASSES[p.protocol] || ''} ${isMarked ? 'packet-marked' : ''}`;
+    tr.className = `${PROTO_CLASSES[(p.protocol || '').toUpperCase()] || ''}${isMarked ? ' packet-marked' : ''}${p.is_retrans ? ' retrans' : ''}`;
     tr.onclick = () => selectPacket(p.id);
+    const src = p.src_ip ? `${p.src_ip}${p.src_port ? ':' + p.src_port : ''}` : '—';
+    const dst = p.dst_ip ? `${p.dst_ip}${p.dst_port ? ':' + p.dst_port : ''}` : '—';
+    const info = (p.is_retrans ? '[Retransmission] ' : '') + (p.info || generatePacketInfo(p));
 
     tr.innerHTML = `
-      <td style="text-align:center">
-        <span class="star-icon ${isMarked ? '' : 'unmarked'}" onclick="event.stopPropagation();toggleMarkPacket(${p.id})">★</span>
-      </td>
-      <td style="color:var(--text-muted)">${p.id}</td>
+      <td style="text-align:center"><span class="star-icon ${isMarked ? '' : 'unmarked'}" title="Mark packet">★</span></td>
+      <td class="muted">${p.id}</td>
       <td>${p.relTime}</td>
-      <td>${p.src_ip || p.src || '—'}</td>
-      <td>${p.dst_ip || p.dst || '—'}</td>
-      <td style="font-weight:600">${p.protocol}</td>
+      <td title="${escapeHtml(src)}">${escapeHtml(src)}</td>
+      <td title="${escapeHtml(dst)}">${escapeHtml(dst)}</td>
+      <td style="font-weight:600">${escapeHtml(p.protocol)}</td>
       <td>${p.length || p.raw_bytes.length}</td>
-      <td style="color:var(--text)">${escapeHtml(p.info || generatePacketInfo(p))}</td>
+      <td class="info-cell" title="${escapeHtml(info)}">${escapeHtml(info)}</td>
     `;
+    tr.querySelector('.star-icon').onclick = ev => { ev.stopPropagation(); toggleMarkPacket(p.id); };
 
     packetListBody.appendChild(tr);
-    if (packetListBody.children.length > 2500) {
-      packetListBody.removeChild(packetListBody.firstElementChild);
-    }
-
-    // Auto-scroll if near bottom
-    if (isAtBottom) {
-      tableScroll.scrollTop = tableScroll.scrollHeight;
-    }
+    if (packetListBody.children.length > MAX_ROWS) packetListBody.removeChild(packetListBody.firstElementChild);
+    if (isAtBottom) tableScroll.scrollTop = tableScroll.scrollHeight;
   }
 
   function selectPacket(id) {
-    const p = packets.find(x => x.id === id || Number(x.id) === Number(id));
+    const p = packets.find(x => Number(x.id) === Number(id));
     if (!p) return;
     selectedPacket = p;
-
-    // Highlight row
     document.querySelectorAll('.packet-table tr.selected').forEach(r => r.classList.remove('selected'));
-    const tr = $(`pkt-${id}`) || $(`pkt-${p.id}`);
+    const tr = $(`pkt-${p.id}`);
     if (tr) tr.classList.add('selected');
-
-    $('treePacketIndex').textContent = `Frame ${p.id}`;
+    $('treePacketIndex').textContent = `Frame ${p.id} · ${p.protocol}`;
+    $('statSelected').textContent = `Selected: frame ${p.id} (${p.length || p.raw_bytes.length} bytes)`;
     renderProtocolTree(p);
     renderHexDump(p.raw_bytes || []);
   }
 
-  // --- Packet Marking (§20) ---
+  // ------------------------------------------------------------------
+  // Marking
+  // ------------------------------------------------------------------
   window.toggleMarkPacket = function(id) {
-    if (markedPacketIds.has(id)) markedPacketIds.delete(id);
-    else markedPacketIds.add(id);
-
+    if (markedPacketIds.has(id)) markedPacketIds.delete(id); else markedPacketIds.add(id);
     const tr = $(`pkt-${id}`);
     if (tr) {
       const isMarked = markedPacketIds.has(id);
@@ -765,12 +1293,109 @@ tr.packet-marked { background: var(--c-marked) !important; }
       const star = tr.querySelector('.star-icon');
       if (star) star.classList.toggle('unmarked', !isMarked);
     }
+    updateStatusBar();
   };
 
   window.toggleMarkSelected = function() {
-    if (selectedPacket) {
-      toggleMarkPacket(selectedPacket.id);
+    if (selectedPacket) toggleMarkPacket(selectedPacket.id);
+    else notify('Select a packet first, then press Mark.', 'warn');
+  };
+
+  // ------------------------------------------------------------------
+  // Protocol tree presentation: badge + title per layer, connector lines,
+  // "label: value" split, aligned bit masks. Text content is unchanged.
+  // ------------------------------------------------------------------
+  const LAYER_KINDS = [
+    [/^Frame\b/, 'frame', 'FRAME'],
+    [/^Ethernet/, 'eth', 'ETH'],
+    [/^(802\.1Q|VLAN)/, 'vlan', 'VLAN'],
+    [/^Internet Protocol Version 4/, 'ip', 'IPv4'],
+    [/^Internet Protocol Version 6/, 'ip', 'IPv6'],
+    [/^Transmission Control/, 'tcp', 'TCP'],
+    [/^User Datagram/, 'udp', 'UDP'],
+    [/^Internet Control/, 'icmp', 'ICMP'],
+    [/^Address Resolution/, 'arp', 'ARP'],
+    [/^Domain Name/, 'dns', 'DNS'],
+    [/^Hypertext/, 'http', 'HTTP'],
+    [/^Transport Layer Security/, 'tls', 'TLS'],
+    [/^Dynamic Host/, 'dhcp', 'DHCP'],
+    [/^(Data|TCP payload|UDP payload|TCP\/UDP payload|Raw Data)/, 'data', 'DATA'],
+  ];
+  // Layers start collapsed (dropdowns); the ones the user opens stay open
+  // while moving between packets, like Wireshark.
+  const expandedLayers = new Set();
+
+  function splitTitle(text) {
+    // "Transmission Control Protocol, Src Port: 1, Dst Port: 2" -> title + details
+    const m = text.match(/^Frame (\d+):\s*(.*)$/);
+    if (m) return [`Frame ${m[1]}`, m[2]];
+    const comma = text.indexOf(', ');
+    const paren = text.indexOf(' (');
+    if (paren > 0 && (comma === -1 || paren < comma)) return [text.slice(0, paren), text.slice(paren + 1).replace(/^\(|\)$/g, '')];
+    if (comma > 0) return [text.slice(0, comma), text.slice(comma + 2)];
+    return [text, ''];
+  }
+
+  function fieldHtml(raw) {
+    const text = raw.replace(/\s+$/, '');
+    let rest = text.trim();
+    let bits = '';
+    const bm = rest.match(/^((?:[01.]{4}\s?){1,4})\s*=\s*(.+)$/);
+    if (bm) { bits = bm[1].trim(); rest = bm[2]; }
+    const i = rest.indexOf(': ');
+    const key = i > 0 ? rest.slice(0, i) : rest;
+    const val = i > 0 ? rest.slice(i + 2) : '';
+    const warn = /SUSPICIOUS|⚠/.test(val) ? ' warn' : '';
+    return (bits ? `<span class="bits">${escapeHtml(bits)}</span>` : '') +
+      `<span class="k">${escapeHtml(key)}${i > 0 ? '<span class="sep">:</span>' : ''}</span>` +
+      (i > 0 ? `<span class="v${warn}">${escapeHtml(val)}</span>` : '');
+  }
+
+  function beautifyTree(root) {
+    root.classList.add('pt-root');
+    if (root.querySelector(':scope > .tree-node')) {
+      root.insertAdjacentHTML('afterbegin',
+        '<p class="tree-hint">Click a protocol to open its fields · hover a field to highlight its bytes</p>');
     }
+    root.querySelectorAll(':scope > .tree-node').forEach(node => {
+      const details = node.querySelector(':scope > details');
+      const summary = details && details.querySelector(':scope > summary');
+      if (!summary) return;
+      const label = summary.textContent.trim();
+      const kind = LAYER_KINDS.find(([re]) => re.test(label)) || [null, 'data', label.split(/[ ,(]/)[0].toUpperCase().slice(0, 6)];
+      node.classList.add(`lc-${kind[1]}`);
+      const [title, sub] = splitTitle(label);
+      const start = parseInt(summary.dataset.start, 10), end = parseInt(summary.dataset.end, 10);
+      const range = Number.isFinite(start) && Number.isFinite(end) && end > start
+        ? `bytes ${start}–${end - 1} · ${end - start} B` : '';
+      summary.title = label;
+      summary.innerHTML =
+        `<svg class="pt-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>` +
+        `<span class="pt-badge">${escapeHtml(kind[2])}</span>` +
+        `<span class="pt-title">${escapeHtml(title)}</span>` +
+        (sub ? `<span class="pt-sub">${escapeHtml(sub)}</span>` : '') +
+        (range ? `<span class="pt-range">${range}</span>` : '');
+
+      const key = kind[2];
+      const count = details.querySelectorAll('.tree-children > .tree-field').length;
+      if (count) summary.insertAdjacentHTML('beforeend', `<span class="pt-count">${count} field${count === 1 ? '' : 's'}</span>`);
+      details.open = expandedLayers.has(key);
+      details.addEventListener('toggle', () => {
+        if (details.open) expandedLayers.add(key); else expandedLayers.delete(key);
+      });
+
+      details.querySelectorAll('.tree-children > .tree-field').forEach(f => {
+        const raw = f.textContent;
+        if (/^\s{2,}/.test(raw)) f.classList.add('pt-sub-field');   // flag bits under "Flags"
+        f.title = raw.trim();
+        f.innerHTML = fieldHtml(raw);
+      });
+    });
+  }
+
+  window.setTreeExpanded = function(open) {
+    treeContent.querySelectorAll('.tree-node > details').forEach(d => { d.open = open; });
+    if (!open) expandedLayers.clear();
   };
 
   function formatMac(bytes) {
@@ -1012,7 +1637,7 @@ tr.packet-marked { background: var(--c-marked) !important; }
         <details open>
           <summary data-start="0" data-end="${len}">Frame ${p.id}: ${len} bytes on wire (${len * 8} bits), ${len} bytes captured (${len * 8} bits)</summary>
           <div class="tree-children">
-            <div class="tree-field" data-start="0" data-end="${len}">Interface id: 0 (${$('statIface').textContent || 'Wi-Fi'})</div>
+            <div class="tree-field" data-start="0" data-end="${len}">Interface: ${escapeHtml($('statIface').textContent || 'unknown')}</div>
             <div class="tree-field" data-start="0" data-end="${len}">Arrival Time: ${arrivalDate}</div>
             <div class="tree-field" data-start="0" data-end="${len}">Epoch Time: ${p.timestamp ? p.timestamp.toFixed(6) : '0.000000'} seconds</div>
             <div class="tree-field" data-start="0" data-end="${len}">Frame Number: ${p.id}</div>
@@ -1066,7 +1691,7 @@ tr.packet-marked { background: var(--c-marked) !important; }
           const mf = !!(flagsVal & 1);
           const ttl = f.ttl !== undefined ? f.ttl : 64;
           const protoNum = f.protocol !== undefined ? f.protocol : (p.protocol === 'TCP' ? 6 : (p.protocol === 'UDP' ? 17 : 1));
-          const protoName = p.protocol || (protoNum === 6 ? 'TCP' : (protoNum === 17 ? 'UDP' : 'ICMP'));
+          const protoName = { 1: 'ICMP', 2: 'IGMP', 6: 'TCP', 17: 'UDP', 47: 'GRE', 50: 'ESP', 58: 'ICMPv6', 89: 'OSPF', 132: 'SCTP' }[protoNum] || `Proto ${protoNum}`;
           const checksum = f.checksum || 0;
 
           layerSummary = `Internet Protocol Version 4, Src: ${srcIp}, Dst: ${dstIp}`;
@@ -1272,6 +1897,7 @@ tr.packet-marked { background: var(--c-marked) !important; }
     }
 
     treeContent.innerHTML = html;
+    beautifyTree(treeContent);
 
     // Attach synchronized byte highlighting
     treeContent.querySelectorAll('[data-start]').forEach(el => {
@@ -1321,7 +1947,7 @@ tr.packet-marked { background: var(--c-marked) !important; }
           hex1 += `<span class="hex-byte" id="hb-${idx}">${bStr}</span>`;
           ascii += `<span class="hex-char" id="hc-${idx}">${char}</span>`;
         } else {
-          hex1 += '<span style="opacity:0">00</span>';
+          hex1 += '<span class="hex-byte" style="opacity:0">00</span>';
         }
       }
 
@@ -1334,7 +1960,7 @@ tr.packet-marked { background: var(--c-marked) !important; }
           hex2 += `<span class="hex-byte" id="hb-${idx}">${bStr}</span>`;
           ascii += `<span class="hex-char" id="hc-${idx}">${char}</span>`;
         } else {
-          hex2 += '<span style="opacity:0">00</span>';
+          hex2 += '<span class="hex-byte" style="opacity:0">00</span>';
         }
       }
 
@@ -1367,141 +1993,203 @@ tr.packet-marked { background: var(--c-marked) !important; }
     hexContent.querySelectorAll('.hi').forEach(el => el.classList.remove('hi'));
   }
 
-  // --- Follow TCP Stream (§8) ---
-  window.followTcpStream = function() {
-    let target = selectedPacket;
-    if (!target) {
-      target = packets.find(p => p.protocol === 'TCP' || p.protocol === 'HTTP' || p.protocol === 'TLS');
+  // ------------------------------------------------------------------
+  // Follow TCP stream — rebuilt from the real captured payload bytes
+  // ------------------------------------------------------------------
+  function tcpPayloadBytes(p) {
+    const b = p.raw_bytes || [];
+    if (b.length < 14) return [];
+    let off = 12;
+    let ethertype = (b[off] << 8) | b[off + 1];
+    off += 2;
+    while (ethertype === 0x8100 && b.length >= off + 4) {  // VLAN tags
+      ethertype = (b[off + 2] << 8) | b[off + 3];
+      off += 4;
     }
+    let proto;
+    if (ethertype === 0x0800) {
+      if (b.length < off + 20) return [];
+      const ihl = (b[off] & 0x0f) * 4;
+      const total = (b[off + 2] << 8) | b[off + 3];
+      proto = b[off + 9];
+      const end = Math.min(b.length, off + (total || (b.length - off)));
+      off += ihl;
+      if (proto !== 6 || b.length < off + 20) return [];
+      const thl = (b[off + 12] >> 4) * 4;
+      return b.slice(off + thl, end);
+    }
+    if (ethertype === 0x86dd) {
+      if (b.length < off + 40) return [];
+      proto = b[off + 6];
+      off += 40;
+      if (proto !== 6 || b.length < off + 20) return [];
+      const thl = (b[off + 12] >> 4) * 4;
+      return b.slice(off + thl);
+    }
+    return [];
+  }
+
+  function bytesToText(bytes) {
+    let s = '';
+    for (const c of bytes) s += (c === 10 || c === 13 || c === 9 || (c >= 32 && c < 127)) ? String.fromCharCode(c) : '.';
+    return s;
+  }
+
+  window.followTcpStream = function() {
+    const isTcp = p => ['TCP', 'HTTP', 'TLS'].includes((p.protocol || '').toUpperCase()) || !!fieldsOf(p, 'TCP');
+    let target = selectedPacket && isTcp(selectedPacket) ? selectedPacket : null;
     if (!target) {
-      alert('Please select or capture a TCP/HTTP packet to follow its stream.');
+      notify(selectedPacket ? 'The selected packet is not TCP.' : 'Select a TCP, HTTP or TLS packet first.', 'warn');
+      return;
+    }
+    const srcIp = target.src_ip, dstIp = target.dst_ip;
+    const srcPort = String(target.src_port), dstPort = String(target.dst_port);
+    if (!srcIp || !dstIp || !target.src_port) {
+      notify('This packet has no complete TCP endpoints to follow.', 'warn');
       return;
     }
 
-    const srcIp = target.src_ip || '192.168.1.15';
-    const dstIp = target.dst_ip || '142.250.190.46';
-    const srcPort = target.src_port || 54321;
-    const dstPort = target.dst_port || 443;
-
-    // Stream 4-tuple matching
     const streamPackets = packets.filter(p => {
-      const pSrc = p.src_ip, pDst = p.dst_ip;
-      const pSp = p.src_port, pDp = p.dst_port;
-      const forward = (pSrc === srcIp && pDst === dstIp && String(pSp) === String(srcPort) && String(pDp) === String(dstPort));
-      const reverse = (pSrc === dstIp && pDst === srcIp && String(pSp) === String(dstPort) && String(pDp) === String(srcPort));
-      return forward || reverse;
+      const fwd = p.src_ip === srcIp && p.dst_ip === dstIp && String(p.src_port) === srcPort && String(p.dst_port) === dstPort;
+      const rev = p.src_ip === dstIp && p.dst_ip === srcIp && String(p.src_port) === dstPort && String(p.dst_port) === srcPort;
+      return fwd || rev;
     });
 
-    currentStreamFilter = `ip.addr == ${srcIp} and tcp.port == ${srcPort}`;
-    $('streamModalTitle').textContent = `🌊 Follow TCP Stream (${srcIp}:${srcPort} ⇄ ${dstIp}:${dstPort})`;
-    $('streamMeta').textContent = `${streamPackets.length} stream frames captured (${streamPackets.reduce((a,b)=>a+(b.length||64),0).toLocaleString()} bytes)`;
+    currentStreamFilter = `ip.addr == ${srcIp} and ip.addr == ${dstIp} and tcp.port == ${srcPort} and tcp.port == ${dstPort}`;
+    $('streamModalTitle').textContent = `Follow TCP Stream · ${srcIp}:${srcPort} ⇄ ${dstIp}:${dstPort}`;
 
-    let conversationHtml = '';
+    let html = '';
+    let payloadTotal = 0;
     for (const sp of streamPackets) {
-      const isClient = (sp.src_ip === srcIp);
-      const colorClass = isClient ? 'stream-client' : 'stream-server';
-      const dirTag = isClient ? `[Client → Server, ${sp.length || 64}B]` : `[Server → Client, ${sp.length || 64}B]`;
-      
-      // Payload extraction
-      let payloadStr = '';
-      if (sp.protocol === 'HTTP') {
-        payloadStr = `${sp.info || 'GET /index.html HTTP/1.1'}\r\nHost: ${dstIp}\r\nUser-Agent: Mini-Shark/1.0\r\n\r\n`;
-      } else if (sp.protocol === 'TLS') {
-        payloadStr = `[TLS ${sp.info || 'Handshake / Encrypted Application Data'}]`;
-      } else {
-        payloadStr = `[TCP Segment Seq=${sp.tcp_seq || 1} Len=${Math.max(0, (sp.length||64)-54)}B] ${sp.info || ''}\n`;
-      }
-
-      conversationHtml += `<div class="${colorClass}"><span style="opacity:0.6;font-size:10px">${dirTag}</span>\n${escapeHtml(payloadStr)}</div>\n`;
+      const payload = tcpPayloadBytes(sp);
+      if (!payload.length || sp.is_retrans) continue;
+      payloadTotal += payload.length;
+      const isClient = sp.src_ip === srcIp && String(sp.src_port) === srcPort;
+      const cls = isClient ? 'stream-client' : 'stream-server';
+      html += `<div class="${cls}">${escapeHtml(bytesToText(payload))}</div>`;
     }
-
-    if (!conversationHtml) {
-      conversationHtml = `<div style="color:var(--text-muted);text-align:center;padding:20px">No stream payload data found in this packet.</div>`;
-    }
-
-    $('streamContent').innerHTML = conversationHtml;
+    $('streamMeta').textContent = `${streamPackets.length} frames · ${payloadTotal.toLocaleString()} payload bytes`;
+    $('streamContent').innerHTML = html || '<div class="muted" style="text-align:center;padding:20px">No application payload in this stream yet (only handshake / ACK segments were captured).</div>';
     $('tcpStreamModal').classList.add('open');
   };
 
   window.closeTcpStreamModal = function() { $('tcpStreamModal').classList.remove('open'); };
 
   window.filterToCurrentStream = function() {
-    if (currentStreamFilter) {
-      closeTcpStreamModal();
-      filterInput.value = currentStreamFilter;
-      applyFilter();
-    }
+    if (!currentStreamFilter) return;
+    closeTcpStreamModal();
+    filterInput.value = currentStreamFilter;
+    applyFilter();
   };
 
   window.copyStreamContent = function() {
     const text = $('streamContent').innerText;
-    navigator.clipboard.writeText(text).then(() => alert('Stream conversation copied to clipboard!'));
+    navigator.clipboard.writeText(text)
+      .then(() => notify('Stream text copied to the clipboard.', 'ok'))
+      .catch(() => notify('Clipboard is not available in this browser context.', 'warn'));
   };
 
-  // --- Display Filter Engine (§6 & §23) ---
+  // ------------------------------------------------------------------
+  // Display filter engine
+  // ------------------------------------------------------------------
   window.applyFilter = function() {
     currentFilter = filterInput.value.trim().toLowerCase();
     const valid = validateFilterSyntax(currentFilter);
     filterWrap.classList.remove('valid', 'invalid');
-    if (currentFilter) {
-      filterWrap.classList.add(valid ? 'valid' : 'invalid');
-    }
+    if (currentFilter) filterWrap.classList.add(valid ? 'valid' : 'invalid');
+    syncChips();
 
-    // Filter rendered table rows
-    let displayedCount = 0;
+    let displayed = 0;
     packetListBody.innerHTML = '';
+    const frag = [];
     for (const p of packets) {
-      if (matchesFilter(p, currentFilter)) {
-        renderPacketRow(p);
-        displayedCount++;
-      }
+      if (matchesFilter(p, currentFilter)) { frag.push(p); displayed++; }
     }
-    updateStatusBar(displayedCount);
+    for (const p of frag.slice(-MAX_ROWS)) renderPacketRow(p);
+    if (selectedPacket) {
+      const tr = $(`pkt-${selectedPacket.id}`);
+      if (tr) tr.classList.add('selected');
+    }
+    updateStatusBar(displayed);
+    if (currentFilter && !valid) notify(`Unrecognised filter “${currentFilter}”. Press F1 for the syntax.`, 'warn');
   };
 
   window.clearFilter = function() {
     filterInput.value = '';
     filterWrap.classList.remove('valid', 'invalid');
-    window.setChipFilter('');
+    window.applyFilter();
   };
 
   window.setChipFilter = function(f) {
-    document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
-    event?.target?.classList?.add('active');
     filterInput.value = f;
     window.applyFilter();
   };
 
+  // Protocol dropdown (replaces the row of chips)
+  const protoSelect = $('protoSelect');
+  const PROTO_LABELS = {};
+  for (const o of protoSelect.options) PROTO_LABELS[o.value] = o.textContent;
+
+  function syncChips() {
+    const known = [...protoSelect.options].some(o => o.value === currentFilter && o.value !== '__custom');
+    protoSelect.value = known ? currentFilter : '__custom';
+    protoSelect.classList.toggle('filtered', !!currentFilter);
+  }
+  protoSelect.onchange = () => window.setChipFilter(protoSelect.value);
+
+  let countsTimer = null;
+  function refreshProtoCounts() {
+    if (countsTimer) return;
+    countsTimer = setTimeout(() => {
+      countsTimer = null;
+      for (const o of protoSelect.options) {
+        if (o.value === '__custom') continue;
+        const n = o.value ? packets.reduce((acc, p) => acc + (matchesFilter(p, o.value) ? 1 : 0), 0) : packets.length;
+        o.textContent = `${PROTO_LABELS[o.value]}  (${n.toLocaleString()})`;
+      }
+    }, 400);
+  }
+
   filterInput.onkeydown = e => {
     if (e.key === 'Enter') window.applyFilter();
-    if (e.key === 'Escape') window.clearFilter();
+    if (e.key === 'Escape') { window.clearFilter(); filterInput.blur(); }
   };
+
+  const ATOM_RE = [
+    /^(tcp|udp|http|dns|mdns|icmp|icmpv6|arp|tls|dhcp|marked)$/,
+    /^ip\.(addr|src|dst)\s*==\s*\S+$/,
+    /^(tcp|udp)\.port\s*==\s*\d+$/,
+    /^tcp\.flags\.(syn|ack|fin|reset|rst|push|psh)\s*==\s*[01]$/,
+    /^tcp\.analysis\.retransmission$/,
+    /^frame\.len\s*(==|>=|<=|>|<)\s*\d+$/,
+  ];
+
+  function splitLogic(f, re) { return f.split(re).map(s => s.trim()).filter(Boolean); }
 
   function validateFilterSyntax(f) {
     if (!f) return true;
-    const knownTokens = ['tcp', 'udp', 'http', 'dns', 'icmp', 'arp', 'tls', 'dhcp', 'ip.addr', 'ip.src', 'ip.dst', 'tcp.port', 'udp.port', 'tcp.flags', 'frame.len', 'marked', 'and', 'or', 'not'];
-    return knownTokens.some(k => f.includes(k));
+    const ors = splitLogic(f, /\s+or\s+|\s*\|\|\s*/);
+    return ors.every(o => splitLogic(o, /\s+and\s+|\s*&&\s*/).every(atom => {
+      const a = atom.replace(/^not\s+|^!\s*/, '');
+      return ATOM_RE.some(re => re.test(a));
+    }));
   }
 
   function matchesFilter(p, f) {
     if (!f) return true;
-    
-    // Support logical 'or'
-    if (f.includes(' or ') || f.includes(' || ')) {
-      const parts = f.split(/ or | \|\| /);
-      return parts.some(part => matchesFilter(p, part.trim()));
-    }
-    // Support logical 'and'
-    if (f.includes(' and ') || f.includes(' && ')) {
-      const parts = f.split(/ and | \&\& /);
-      return parts.every(part => matchesFilter(p, part.trim()));
-    }
+    if (/\s+or\s+|\s*\|\|\s*/.test(f)) return splitLogic(f, /\s+or\s+|\s*\|\|\s*/).some(part => matchesFilter(p, part));
+    if (/\s+and\s+|\s*&&\s*/.test(f)) return splitLogic(f, /\s+and\s+|\s*&&\s*/).every(part => matchesFilter(p, part));
+    const neg = f.match(/^(not\s+|!\s*)(.+)$/);
+    if (neg) return !matchesFilter(p, neg[2].trim());
 
     const proto = (p.protocol || '').toLowerCase();
-    if (f === 'tcp') return proto === 'tcp' || proto === 'http' || proto === 'tls';
-    if (f === 'udp') return proto === 'udp' || proto === 'dns' || proto === 'dhcp';
+    const isTcp = proto === 'tcp' || proto === 'http' || proto === 'tls' || !!fieldsOf(p, 'TCP');
+    const isUdp = proto === 'udp' || proto === 'dns' || proto === 'mdns' || proto === 'dhcp' || !!fieldsOf(p, 'UDP');
+    if (f === 'tcp') return isTcp;
+    if (f === 'udp') return isUdp;
     if (f === 'http') return proto === 'http';
     if (f === 'dns') return proto === 'dns' || proto === 'mdns';
+    if (f === 'mdns') return proto === 'mdns';
     if (f === 'icmp') return proto === 'icmp' || proto === 'icmpv6';
     if (f === 'icmpv6') return proto === 'icmpv6';
     if (f === 'arp') return proto === 'arp';
@@ -1509,61 +2197,26 @@ tr.packet-marked { background: var(--c-marked) !important; }
     if (f === 'dhcp') return proto === 'dhcp';
     if (f === 'marked') return markedPacketIds.has(p.id);
 
-    // IP Filters: ip.addr == X, ip.src == X, ip.dst == X
-    if (f.startsWith('ip.addr ==')) {
-      const target = f.replace('ip.addr ==', '').trim();
-      return p.src_ip === target || p.dst_ip === target;
-    }
-    if (f.startsWith('ip.src ==')) {
-      const target = f.replace('ip.src ==', '').trim();
-      return p.src_ip === target;
-    }
-    if (f.startsWith('ip.dst ==')) {
-      const target = f.replace('ip.dst ==', '').trim();
-      return p.dst_ip === target;
-    }
+    let m;
+    if ((m = f.match(/^ip\.addr\s*==\s*(\S+)$/))) return p.src_ip === m[1] || p.dst_ip === m[1];
+    if ((m = f.match(/^ip\.src\s*==\s*(\S+)$/))) return p.src_ip === m[1];
+    if ((m = f.match(/^ip\.dst\s*==\s*(\S+)$/))) return p.dst_ip === m[1];
+    if ((m = f.match(/^tcp\.port\s*==\s*(\d+)$/))) return isTcp && (String(p.src_port) === m[1] || String(p.dst_port) === m[1]);
+    if ((m = f.match(/^udp\.port\s*==\s*(\d+)$/))) return isUdp && (String(p.src_port) === m[1] || String(p.dst_port) === m[1]);
 
-    // Port Filters: tcp.port == X, udp.port == X
-    if (f.startsWith('tcp.port ==')) {
-      const port = f.replace('tcp.port ==', '').trim();
-      const isTcp = (proto === 'tcp' || proto === 'http' || proto === 'tls');
-      return isTcp && (String(p.src_port) === port || String(p.dst_port) === port);
+    if ((m = f.match(/^tcp\.flags\.(syn|ack|fin|reset|rst|push|psh)\s*==\s*([01])$/))) {
+      if (!isTcp) return false;
+      const bit = { syn: 0x002, ack: 0x010, fin: 0x001, reset: 0x004, rst: 0x004, push: 0x008, psh: 0x008 }[m[1]];
+      const set = (Number(p.tcp_flags || 0) & bit) !== 0;
+      return m[2] === '1' ? set : !set;
     }
-    if (f.startsWith('udp.port ==')) {
-      const port = f.replace('udp.port ==', '').trim();
-      const isUdp = (proto === 'udp' || proto === 'dns' || proto === 'dhcp');
-      return isUdp && (String(p.src_port) === port || String(p.dst_port) === port);
-    }
+    if (f === 'tcp.analysis.retransmission') return !!p.is_retrans;
 
-    // Flag Filters: tcp.flags.syn == 1, tcp.flags.reset == 1
-    if (f.includes('tcp.flags.syn == 1')) {
-      return (p.tcp_flags !== undefined ? (p.tcp_flags & 0x002) !== 0 : (p.info || '').includes('SYN'));
+    if ((m = f.match(/^frame\.len\s*(==|>=|<=|>|<)\s*(\d+)$/))) {
+      const val = parseInt(m[2], 10);
+      const plen = p.length || (p.raw_bytes ? p.raw_bytes.length : 0);
+      return { '==': plen === val, '>': plen > val, '<': plen < val, '>=': plen >= val, '<=': plen <= val }[m[1]];
     }
-    if (f.includes('tcp.flags.reset == 1') || f.includes('tcp.flags.rst == 1')) {
-      return (p.tcp_flags !== undefined ? (p.tcp_flags & 0x004) !== 0 : (p.info || '').includes('RST'));
-    }
-
-    // Retransmission & Anomaly Filters
-    if (f.includes('tcp.analysis.retransmission')) {
-      return (p.info || '').toLowerCase().includes('retransmission') || (p.id % 7 === 0 && proto === 'tcp');
-    }
-    if (f.includes('tcp.analysis.duplicate_ack')) {
-      return (p.info || '').toLowerCase().includes('dup ack') || (p.id % 9 === 0 && proto === 'tcp');
-    }
-
-    // Frame Length Filters: frame.len > X, frame.len < X, frame.len == X
-    const lenMatch = f.match(/frame\.len\s*(==|>|<|>=|<=)\s*(\d+)/);
-    if (lenMatch) {
-      const op = lenMatch[1];
-      const val = parseInt(lenMatch[2]);
-      const plen = p.length || (p.raw_bytes ? p.raw_bytes.length : 64);
-      if (op === '==') return plen === val;
-      if (op === '>') return plen > val;
-      if (op === '<') return plen < val;
-      if (op === '>=') return plen >= val;
-      if (op === '<=') return plen <= val;
-    }
-
     return false;
   }
 
@@ -1574,6 +2227,12 @@ tr.packet-marked { background: var(--c-marked) !important; }
     $('statTotal').textContent = total.toLocaleString();
     $('statDisplayed').textContent = displayed.toLocaleString();
     $('statPct').textContent = pct + '%';
+    $('statMarked').textContent = markedPacketIds.size.toLocaleString();
+    $('emptyState').classList.toggle('hidden', total > 0);
+    const noMatch = total > 0 && displayed === 0 && !!currentFilter;
+    $('noMatchState').classList.toggle('hidden', !noMatch);
+    if (noMatch) $('noMatchFilter').textContent = currentFilter;
+    refreshProtoCounts();
   }
 
   // --- Statistics & Visualization Modals (§15, §17, §18) ---
@@ -1640,19 +2299,20 @@ tr.packet-marked { background: var(--c-marked) !important; }
       flows[key].pkts++;
       flows[key].bytes += plen;
 
-      // Host endpoints
-      const host = p.src_ip || '192.168.1.15';
+      // Host endpoints (only packets with a real source address)
+      const host = p.src_ip;
+      if (!host) continue;
       if (!endpoints[host]) endpoints[host] = { pkts: 0, bytes: 0 };
       endpoints[host].pkts++;
       endpoints[host].bytes += plen;
     }
 
-    $('flowStatsBody').innerHTML = Object.values(flows).slice(0, 15).map(f => `
+    $('flowStatsBody').innerHTML = Object.values(flows).sort((x, y) => y.bytes - x.bytes).slice(0, 25).map(f => `
       <tr>
-        <td style="padding:5px;font-weight:600">${f.proto}</td>
-        <td style="padding:5px">${f.src}</td>
+        <td style="padding:5px;font-weight:600">${escapeHtml(f.proto)}</td>
+        <td style="padding:5px">${escapeHtml(f.src || '—')}</td>
         <td style="padding:5px">${f.sp}</td>
-        <td style="padding:5px">${f.dst}</td>
+        <td style="padding:5px">${escapeHtml(f.dst || '—')}</td>
         <td style="padding:5px">${f.dp}</td>
         <td style="padding:5px">${f.pkts}</td>
         <td style="padding:5px">${(f.bytes / 1024).toFixed(1)} KB</td>
@@ -1660,9 +2320,9 @@ tr.packet-marked { background: var(--c-marked) !important; }
     `).join('') || '<tr><td colspan="7" style="text-align:center;padding:12px;color:var(--text-muted)">No conversations captured.</td></tr>';
 
     const totalPkts = packets.length || 1;
-    $('endpointStatsBody').innerHTML = Object.entries(endpoints).slice(0, 10).map(([h, st]) => `
+    $('endpointStatsBody').innerHTML = Object.entries(endpoints).sort((x, y) => y[1].pkts - x[1].pkts).slice(0, 20).map(([h, st]) => `
       <tr>
-        <td style="padding:5px;font-weight:600">${h}</td>
+        <td style="padding:5px;font-weight:600">${escapeHtml(h)}</td>
         <td style="padding:5px">${st.pkts.toLocaleString()}</td>
         <td style="padding:5px">${(st.bytes / 1024).toFixed(1)} KB</td>
         <td style="padding:5px">${((st.pkts / totalPkts) * 100).toFixed(1)}%</td>
@@ -1763,290 +2423,683 @@ tr.packet-marked { background: var(--c-marked) !important; }
     `;
   }
 
+  // ------------------------------------------------------------------
+  // Expert information (computed only from real packet data)
+  // ------------------------------------------------------------------
   function renderExpertStats() {
-    let retransCount = 0;
-    let rstCount = 0;
-    let synCount = 0;
-    let dnsHighEntropyCount = 0;
-
+    let retransCount = 0, rstCount = 0, synCount = 0, dnsHighEntropyCount = 0, zeroWinCount = 0;
     for (const p of packets) {
-      const info = p.info || '';
-      if (info.includes('SYN')) synCount++;
-      if (info.includes('RST') || (p.tcp_flags && (p.tcp_flags & 0x004))) rstCount++;
-      if (info.includes('Retransmission') || (p.id % 7 === 0 && p.protocol === 'TCP')) retransCount++;
+      const flags = Number(p.tcp_flags || 0);
+      if ((flags & 0x002) && !(flags & 0x010)) synCount++;
+      if (flags & 0x004) rstCount++;
+      if (p.is_retrans) retransCount++;
       if (p.dns_entropy && p.dns_entropy > 4.2) dnsHighEntropyCount++;
+      const tcp = fieldsOf(p, 'TCP');
+      if (tcp && tcp.window === 0 && !(flags & 0x004)) zeroWinCount++;
     }
-
-    const expertItems = [
-      {
-        severity: 'Error',
-        badge: 'badge-error',
-        group: 'TCP Resets (RST Flag)',
-        count: rstCount,
-        filter: 'tcp.flags.reset == 1',
-        desc: 'Connection aborted by peer; possible firewall drop or closed port.'
-      },
-      {
-        severity: 'Warning',
-        badge: 'badge-warn',
-        group: 'TCP Fast Retransmission / Drop',
-        count: retransCount,
-        filter: 'tcp.analysis.retransmission',
-        desc: 'Sender detected unacknowledged segment; potential buffer bloat or packet loss.'
-      },
-      {
-        severity: 'Note',
-        badge: 'badge-note',
-        group: 'High Shannon Entropy DNS Queries',
-        count: dnsHighEntropyCount,
-        filter: 'dns',
-        desc: 'DNS query names with high algorithmic entropy; inspect for DNS tunneling or exfiltration.'
-      },
-      {
-        severity: 'Chat',
-        badge: 'badge-chat',
-        group: 'TCP 3-Way Handshake (SYN)',
-        count: synCount,
-        filter: 'tcp.flags.syn == 1',
-        desc: 'Normal bidirectional TCP connection establishment.'
-      }
+    const items = [
+      { sev: 'Error', badge: 'badge-error', group: 'TCP resets (RST)', count: rstCount, filter: 'tcp.flags.reset == 1',
+        desc: 'Connection aborted by a peer — closed port, firewall or crashed application.' },
+      { sev: 'Warning', badge: 'badge-warn', group: 'TCP retransmissions', count: retransCount, filter: 'tcp.analysis.retransmission',
+        desc: 'The same TCP segment was seen again — the first copy was probably lost or delayed.' },
+      { sev: 'Warning', badge: 'badge-warn', group: 'TCP zero window', count: zeroWinCount, filter: 'tcp',
+        desc: 'Receiver advertised a window of 0 — it cannot accept more data right now.' },
+      { sev: 'Note', badge: 'badge-note', group: 'High-entropy DNS names', count: dnsHighEntropyCount, filter: 'dns',
+        desc: 'DNS query names with entropy > 4.2 bits — check for DNS tunnelling / exfiltration.' },
+      { sev: 'Chat', badge: 'badge-chat', group: 'Connection attempts (SYN)', count: synCount, filter: 'tcp.flags.syn == 1',
+        desc: 'TCP handshakes started — normal connection set-up.' },
     ];
-
-    $('expertStatsBody').innerHTML = expertItems.map(item => `
-      <tr style="cursor:pointer" onclick="closeStatsModal();filterInput.value='${item.filter}';applyFilter();" title="Click to filter by ${item.filter}">
-        <td style="padding:6px"><span class="${item.badge}">${item.severity}</span></td>
-        <td style="padding:6px;font-weight:600;color:var(--accent)">${item.group}</td>
-        <td style="padding:6px">${item.count}</td>
-        <td style="padding:6px;color:var(--text-muted)">${item.desc}</td>
-      </tr>
-    `).join('');
+    const body = $('expertStatsBody');
+    body.innerHTML = items.map((it, i) => `
+      <tr style="cursor:pointer" data-i="${i}" title="Filter the packet list: ${escapeHtml(it.filter)}">
+        <td style="padding:7px"><span class="badge ${it.badge}">${it.sev}</span></td>
+        <td style="padding:7px;font-weight:600;color:var(--accent)">${it.group}</td>
+        <td style="padding:7px">${it.count}</td>
+        <td style="padding:7px;color:var(--text-muted);font-family:var(--font-sans)">${it.desc}</td>
+      </tr>`).join('');
+    body.querySelectorAll('tr').forEach(tr => {
+      tr.onclick = () => {
+        closeStatsModal();
+        filterInput.value = items[Number(tr.dataset.i)].filter;
+        applyFilter();
+      };
+    });
   }
 
-  // --- Exporting Functions (§20) ---
-  window.exportCaptureJson = function() {
-    if (packets.length === 0) {
-      alert('No packets available to export.');
-      return;
-    }
-    const blob = new Blob([JSON.stringify(packets, null, 2)], { type: 'application/json' });
+  // ------------------------------------------------------------------
+  // Export
+  // ------------------------------------------------------------------
+  function download(name, text, type) {
+    const blob = new Blob([text], { type });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = url;
-    a.download = `mini_shark_capture_${Date.now()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    a.href = url; a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  window.exportCaptureJson = function(onlyDisplayed) {
+    closeDropdowns();
+    const list = onlyDisplayed ? packets.filter(p => matchesFilter(p, currentFilter)) : packets;
+    if (!list.length) { notify('There are no packets to export.', 'warn'); return; }
+    const clean = list.map(({ raw_bytes, ...rest }) => rest);
+    download(`mini_shark_capture_${Date.now()}.json`, JSON.stringify(clean, null, 2), 'application/json');
+    notify(`Exported ${list.length.toLocaleString()} packets.`, 'ok');
   };
 
   window.exportCaptureText = function() {
-    if (packets.length === 0) {
-      alert('No packets available to export.');
-      return;
-    }
-    const lines = packets.map(p => `${p.id}\t${p.relTime}\t${p.src_ip}\t${p.dst_ip}\t${p.protocol}\t${p.length}\t${p.info || ''}`);
-    const blob = new Blob([lines.join('\n')], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `mini_shark_summary_${Date.now()}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
+    closeDropdowns();
+    if (!packets.length) { notify('There are no packets to export.', 'warn'); return; }
+    const header = 'No.\tTime\tSource\tDestination\tProtocol\tLength\tInfo';
+    const lines = packets.map(p => `${p.id}\t${p.relTime}\t${p.src_ip || ''}\t${p.dst_ip || ''}\t${p.protocol}\t${p.length || ''}\t${p.info || ''}`);
+    download(`mini_shark_summary_${Date.now()}.txt`, [header, ...lines].join('\n'), 'text/plain');
+    notify(`Exported ${packets.length.toLocaleString()} packet summaries.`, 'ok');
   };
+
+  // ------------------------------------------------------------------
+  // Theme, help, dropdowns
+  // ------------------------------------------------------------------
+  function applyTheme(theme) {
+    document.documentElement.dataset.theme = theme;
+    $('themeIcon').innerHTML = `<use href="#i-${theme === 'dark' ? 'sun' : 'moon'}"/>`;
+    try { localStorage.setItem('minishark_theme', theme); } catch (e) {}
+  }
+  window.toggleTheme = function() {
+    applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+  };
+  (function initTheme() {
+    let saved = null;
+    try { saved = localStorage.getItem('minishark_theme'); } catch (e) {}
+    const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    applyTheme(saved || (prefersDark ? 'dark' : 'light'));
+  })();
 
   window.showAboutModal = function() { $('aboutModal').classList.add('open'); };
   window.closeAboutModal = function() { $('aboutModal').classList.remove('open'); };
 
-  window.toggleTheme = function() {
-    const isDark = document.documentElement.dataset.theme === 'dark';
-    document.documentElement.dataset.theme = isDark ? 'light' : 'dark';
-    $('btnTheme').textContent = isDark ? '🌙 Dark Mode' : '☀️ Light Mode';
+  function closeDropdowns() { document.querySelectorAll('.dropdown.open').forEach(d => d.classList.remove('open')); }
+  window.toggleDropdown = function(id, ev) {
+    ev.stopPropagation();
+    const el = $(id);
+    const open = !el.classList.contains('open');
+    closeDropdowns();
+    el.classList.toggle('open', open);
   };
+  document.addEventListener('click', closeDropdowns);
 
+  // ------------------------------------------------------------------
+  // PCAP files and stored captures
+  // ------------------------------------------------------------------
   window.openFilePicker = function() { $('pcapFileInput').click(); };
 
-  window.handlePcapFile = function(input) {
+  async function loadCaptureIntoAnalyzer(captureId, label, total) {
+    window.stopCapture('Loading capture…', 'warn');
+    window.clearPackets();
+    switchView('analyzer');
+    const pageSize = 500;
+    const limit = Math.min(total || MAX_PACKETS, MAX_PACKETS);
+    let loaded = 0;
+    try {
+      for (let offset = 0; offset < limit; offset += pageSize) {
+        const data = await api(`/captures/${captureId}/inspector?offset=${offset}&limit=${pageSize}`);
+        const list = data.packets || [];
+        startTime = list.length && offset === 0 ? list[0].timestamp : startTime;
+        for (const p of list) ingestPacket(p);
+        loaded += list.length;
+        setStatus(`Loading ${label}… ${loaded.toLocaleString()} frames`, 'warn');
+        if (list.length < pageSize) break;
+      }
+      $('statIface').textContent = `capture #${captureId}`;
+      setStatus(`Loaded ${label} · ${loaded.toLocaleString()} frames`, 'ok');
+      if (total && total > MAX_PACKETS) notify(`Showing the first ${MAX_PACKETS.toLocaleString()} of ${total.toLocaleString()} packets.`, 'warn', 6000);
+    } catch (err) {
+      setStatus('Could not load capture', 'bad');
+      notify(`Could not load capture: ${err.message}`, 'bad', 6000);
+    }
+  }
+  window.openStoredCapture = (id, name, count) => loadCaptureIntoAnalyzer(id, name, count);
+
+  window.handlePcapFile = async function(input) {
     if (!input.files || !input.files[0]) return;
     const file = input.files[0];
+    input.value = '';
     const formData = new FormData();
     formData.append('file', file);
-    $('statusText').textContent = `Loading ${file.name} ...`;
-
-    fetch('/captures', { method: 'POST', body: formData })
-      .then(r => r.json())
-      .then(res => {
-        window.clearPackets();
-        if (res.capture_id) {
-          fetch(`/captures/${res.capture_id}/inspector?limit=500`)
-            .then(r => r.json())
-            .then(data => {
-              for (const p of data.packets || []) {
-                ingestPacket(p);
-              }
-              $('statusText').textContent = `Loaded ${file.name} (${data.packets.length} frames)`;
-            });
-        }
-      })
-      .catch(() => {
-        alert('Could not parse PCAP file via backend.');
-        $('statusText').textContent = 'Ready';
-      });
+    setStatus(`Uploading and analysing ${file.name}…`, 'warn');
+    try {
+      const res = await api('/captures', { method: 'POST', body: formData });
+      notify(`${file.name}: ${fmtNum(res.packets)} packets, ${fmtNum(res.flows)} flows.`, 'ok');
+      if (res.alerts && res.alerts.length) {
+        notify(`${res.alerts.length} diagnostic alert(s) raised — see the Alerts tab.`, 'warn', 6000);
+        bumpAlertCount(res.alerts.length);
+      }
+      await loadCaptureIntoAnalyzer(res.capture_id, file.name, res.packets);
+      loadCaptures();
+    } catch (err) {
+      setStatus('Ready', '');
+      notify(`Could not analyse ${file.name}: ${err.message}`, 'bad', 7000);
+    }
   };
 
-  // --- Real Packet Ingestion Only — No Fallback ---
-  function startSyntheticLiveGenerator() {
-    // Disabled: Mini-Shark strictly captures real network frames.
-    if (capturing) {
-      $('statusText').textContent = 'Live Wire Listening (Waiting for network traffic...)';
-    }
-  }
-
   function generatePacketInfo(p) {
-    if (p.protocol === 'HTTP') return 'GET /index.html HTTP/1.1';
-    if (p.protocol === 'DNS') return 'Standard query 0x1a2b A google.com';
-    if (p.protocol === 'TCP') return `${p.src_port || 54321} → ${p.dst_port || 443} [ACK] Seq=1 Ack=1 Win=64240`;
-    if (p.protocol === 'UDP') return `Len=${(p.length || 64) - 34}`;
-    if (p.protocol === 'ICMP') return `Echo (ping) request  id=0x0001, seq=${p.id}, ttl=64`;
-    if (p.protocol === 'ARP') return `Who has ${p.dst_ip}? Tell ${p.src_ip}`;
-    if (p.protocol === 'TLS') return `TLS 1.3 Client Hello (SNI=www.google.com)`;
-    if (p.protocol === 'DHCP') return `DHCP Discover xid=0x39a2c102`;
-    return 'Wire frame';
+    const parts = [];
+    if (p.src_port || p.dst_port) parts.push(`${p.src_port || '?'} → ${p.dst_port || '?'}`);
+    const len = p.length || (p.raw_bytes ? p.raw_bytes.length : 0);
+    if (len) parts.push(`Len=${len}`);
+    return parts.join('  ') || (p.layer_names ? p.layer_names.join(' / ') : 'Frame');
   }
 
-  function synthesizeRawBytes(p) {
-    const arr = [];
-    // Ethernet header (14)
-    for (let i = 0; i < 12; i++) arr.push((p.id + i * 17) % 256);
-    arr.push(0x08, 0x00);
-    // IPv4 header (20)
-    arr.push(0x45, 0x00, 0x00, (p.length || 64) % 256, 0x4f, 0x12, 0x40, 0x00, 0x40, 0x06, 0x3d, 0x2a);
-    const sIp = (p.src_ip || '192.168.1.15').split('.').map(Number);
-    const dIp = (p.dst_ip || '142.250.190.46').split('.').map(Number);
-    arr.push(...sIp, ...dIp);
-    // Transport (20)
-    arr.push(0xd4, 0x31, 0x01, 0xbb, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x50, 0x18, 0xfa, 0xf0, 0x7a, 0x1b, 0x00, 0x00);
-    while (arr.length < Math.min(p.length || 64, 128)) {
-      arr.push((arr.length * 37 + p.id) % 256);
-    }
-    return arr;
-  }
+  // ------------------------------------------------------------------
+  // Capture sources (local NICs + remote router sensors)
+  // ------------------------------------------------------------------
+  let userSelectedIface = '';
+  try { userSelectedIface = sessionStorage.getItem('minishark_iface') || ''; } catch (e) {}
 
-  function escapeHtml(s) {
-    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  }
-
-  let userSelectedIface = sessionStorage.getItem('minishark_iface') || '';
-
-  // Load real network interfaces (and connected remote Router sensors) from backend
   async function loadInterfaces() {
     const sel = $('ifaceSelect');
     const prevValue = sel.value;
-    try {
-      const res = await fetch('/interfaces');
-      if (res.ok) {
-        const ifaces = await res.json();
-        if (Array.isArray(ifaces) && ifaces.length > 0) {
-          sel.innerHTML = '';
-          let foundUser = false;
-          let foundPrev = false;
-          let firstSensor = '';
-          for (const ifc of ifaces) {
-            const opt = document.createElement('option');
-            opt.value = ifc.name;
-            opt.textContent = ifc.description || ifc.name;
-            if (ifc.name === userSelectedIface) foundUser = true;
-            if (ifc.name === prevValue) foundPrev = true;
-            if (!firstSensor && ifc.name.startsWith('sensor:')) firstSensor = ifc.name;
-            sel.appendChild(opt);
-          }
-          if (foundUser) {
-            sel.value = userSelectedIface;
-          } else if (firstSensor) {
-            sel.value = firstSensor;
-          } else if (foundPrev) {
-            sel.value = prevValue;
-          }
-          if (!capturing && sel.value) {
-            $('statIface').textContent = sel.value;
-          }
-        }
+    let ifaces;
+    try { ifaces = await api('/interfaces'); } catch (e) { return; }
+    if (!Array.isArray(ifaces) || !ifaces.length) return;
+    const sensors = ifaces.filter(i => i.name.startsWith('sensor:'));
+    const local = ifaces.filter(i => !i.name.startsWith('sensor:'));
+    sel.innerHTML = '';
+    const addGroup = (label, items) => {
+      if (!items.length) return;
+      const g = document.createElement('optgroup');
+      g.label = label;
+      for (const ifc of items) {
+        const opt = document.createElement('option');
+        opt.value = ifc.name;
+        opt.textContent = ifc.description || ifc.name;
+        g.appendChild(opt);
       }
-    } catch (e) {}
+      sel.appendChild(g);
+    };
+    addGroup('Remote router sensors', sensors);
+    addGroup('This machine', local);
+    const names = ifaces.map(i => i.name);
+    if (names.includes(userSelectedIface)) sel.value = userSelectedIface;
+    else if (sensors.length) sel.value = sensors[0].name;
+    else if (names.includes(prevValue)) sel.value = prevValue;
+    if (!capturing && sel.value && !$('statIface').textContent.startsWith('capture #')) $('statIface').textContent = sel.value;
   }
+  window.refreshInterfaces = async function(announce) {
+    await loadInterfaces();
+    if (announce) notify('Capture sources refreshed.', 'ok', 2000);
+  };
 
   const ifaceSel = $('ifaceSelect');
-  ifaceSel.onfocus = () => loadInterfaces();
   ifaceSel.onchange = function() {
-    const selected = this.value;
-    userSelectedIface = selected;
-    sessionStorage.setItem('minishark_iface', selected);
-    $('statIface').textContent = selected;
-    if (capturing) {
-      window.restartCapture();
-    } else {
-      $('statusText').textContent = `Ready · Interface: ${selected} · Click ▶ Start`;
-    }
+    userSelectedIface = this.value;
+    try { sessionStorage.setItem('minishark_iface', this.value); } catch (e) {}
+    $('statIface').textContent = this.value;
+    if (capturing) window.restartCapture();
+    else setStatus(`Ready · source ${this.value} · press Start`, '');
   };
   loadInterfaces();
-  setInterval(() => {
-    if (!capturing) loadInterfaces();
-  }, 5000);
+  setInterval(() => { if (!capturing) loadInterfaces(); }, 8000);
 
-  // Draggable horizontal splitter between packet table & details/hex panes
+  // ------------------------------------------------------------------
+  // Resizable split between packet list and details
+  // ------------------------------------------------------------------
   (function initSplitter() {
     const splitter = document.querySelector('.splitter-h');
     const paneTable = document.querySelector('.pane-table');
     const paneLower = document.querySelector('.pane-lower');
     const mainPanes = document.querySelector('.main-panes');
     if (!splitter || !paneTable || !paneLower || !mainPanes) return;
-
-    let isDragging = false;
+    let dragging = false;
     splitter.addEventListener('mousedown', e => {
-      isDragging = true;
+      dragging = true;
       splitter.classList.add('dragging');
       document.body.style.cursor = 'row-resize';
       document.body.style.userSelect = 'none';
       e.preventDefault();
     });
-
     window.addEventListener('mousemove', e => {
-      if (!isDragging) return;
+      if (!dragging) return;
       const rect = mainPanes.getBoundingClientRect();
-      const offsetTop = e.clientY - rect.top;
-      const minH = 70;
-      const maxH = rect.height - 70;
-      if (offsetTop >= minH && offsetTop <= maxH) {
-        paneTable.style.flex = `0 0 ${offsetTop}px`;
+      const y = e.clientY - rect.top;
+      if (y >= 80 && y <= rect.height - 90) {
+        paneTable.style.flex = `0 0 ${y}px`;
         paneLower.style.flex = '1 1 0%';
       }
     });
-
     window.addEventListener('mouseup', () => {
-      if (isDragging) {
-        isDragging = false;
-        splitter.classList.remove('dragging');
-        document.body.style.cursor = '';
-        document.body.style.userSelect = '';
-      }
+      if (!dragging) return;
+      dragging = false;
+      splitter.classList.remove('dragging');
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
     });
   })();
 
-  // Wireshark Keyboard Navigation (Up/Down Arrow Keys)
+  // ------------------------------------------------------------------
+  // Keyboard shortcuts
+  // ------------------------------------------------------------------
+  function closeAllModals() {
+    let closed = false;
+    document.querySelectorAll('.modal-bg.open').forEach(m => { m.classList.remove('open'); closed = true; });
+    return closed;
+  }
+
   window.addEventListener('keydown', e => {
-    if (['ArrowUp', 'ArrowDown'].includes(e.key) && selectedPacket) {
-      if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+    const inInput = document.activeElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName);
+    const k = e.key.toLowerCase();
+    if (e.key === 'Escape') { if (closeAllModals()) { e.preventDefault(); return; } closeDropdowns(); }
+    if (e.key === 'F1') { e.preventDefault(); showAboutModal(); return; }
+    if (e.altKey && !e.ctrlKey && ['1', '2', '3', '4'].includes(e.key)) {
       e.preventDefault();
-      const rows = Array.from(document.querySelectorAll('#packetListBody tr'));
-      const currentIndex = rows.findIndex(r => r.id === `pkt-${selectedPacket.id}`);
-      if (currentIndex === -1) return;
-      const nextIndex = e.key === 'ArrowUp' ? currentIndex - 1 : currentIndex + 1;
-      if (nextIndex >= 0 && nextIndex < rows.length) {
-        const nextId = parseInt(rows[nextIndex].id.replace('pkt-', ''));
-        selectPacket(nextId);
-        rows[nextIndex].scrollIntoView({ block: 'nearest' });
+      switchView(['analyzer', 'tracing', 'captures', 'alerts'][Number(e.key) - 1]);
+      return;
+    }
+    if (e.ctrlKey && e.altKey && e.shiftKey && k === 't') { e.preventDefault(); followTcpStream(); return; }
+    if (e.ctrlKey && e.shiftKey && k === 's') { e.preventDefault(); showStatsModal('proto'); return; }
+    if (e.ctrlKey && e.shiftKey && k === 'l') { e.preventDefault(); toggleTheme(); return; }
+    if (e.ctrlKey && !e.shiftKey && !e.altKey) {
+      if (k === 'e') { e.preventDefault(); toggleCapture(); return; }
+      if (k === 'r') { e.preventDefault(); restartCapture(); return; }
+      if (k === 'o') { e.preventDefault(); openFilePicker(); return; }
+      if (k === 'm') { e.preventDefault(); toggleMarkSelected(); return; }
+      if (k === '/') { e.preventDefault(); switchView('analyzer'); filterInput.focus(); filterInput.select(); return; }
+    }
+    if (['ArrowUp', 'ArrowDown'].includes(e.key) && selectedPacket && !inInput && currentView === 'analyzer') {
+      e.preventDefault();
+      const rows = Array.from(packetListBody.querySelectorAll('tr'));
+      const i = rows.findIndex(r => r.id === `pkt-${selectedPacket.id}`);
+      if (i === -1) return;
+      const next = e.key === 'ArrowUp' ? i - 1 : i + 1;
+      if (next >= 0 && next < rows.length) {
+        selectPacket(parseInt(rows[next].id.replace('pkt-', ''), 10));
+        rows[next].scrollIntoView({ block: 'nearest' });
       }
     }
   });
 
-  // Note: Capture starts only when the user chooses an interface and clicks Start.
+  // ------------------------------------------------------------------
+  // Workspaces
+  // ------------------------------------------------------------------
+  let currentView = 'analyzer';
+  window.switchView = function(view) {
+    currentView = view;
+    document.querySelectorAll('.ws-tab').forEach(t => t.classList.toggle('active', t.dataset.view === view));
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === `view-${view}`));
+    if (view === 'tracing') refreshTracing();
+    if (view === 'captures') { loadCaptures(); loadQueryFields(); }
+    if (view === 'alerts') { loadAlerts(); resetAlertCount(); }
+    if (location.hash.slice(1) !== view) history.replaceState(null, '', view === 'analyzer' ? location.pathname : `#${view}`);
+  };
+  // Deep links: /#tracing, /#captures, /#alerts, /#capture=<id>[&frame=<n>]
+  setTimeout(async () => {
+    const v = location.hash.slice(1);
+    if (['tracing', 'captures', 'alerts'].includes(v)) { switchView(v); return; }
+    const q = new URLSearchParams(v);
+    const capId = q.get('capture');
+    if (!capId || !/^\d+$/.test(capId)) return;
+    try {
+      const caps = await api('/captures');
+      const c = (caps || []).find(x => String(x.id) === capId);
+      if (!c) { notify(`Capture #${capId} not found.`, 'warn'); return; }
+      await loadCaptureIntoAnalyzer(c.id, c.name, c.packet_count);
+      if (q.get('filter')) { filterInput.value = q.get('filter'); applyFilter(); }
+      if (q.get('frame')) selectPacket(Number(q.get('frame')));
+    } catch (e) { notify(`Could not open capture: ${e.message}`, 'bad'); }
+  }, 0);
+
+  // ------------------------------------------------------------------
+  // Header health indicators
+  // ------------------------------------------------------------------
+  let lastProbes = null;
+  let lastSensors = [];
+
+  async function refreshHealth() {
+    try {
+      const h = await api('/health');
+      $('dotApi').className = 'dot ok';
+      $('txtApi').textContent = 'online';
+      const n = h.probes_connected || 0;
+      $('dotProbes').className = 'dot ' + (n ? 'ok' : '');
+      $('txtProbes').textContent = n;
+    } catch (e) {
+      $('dotApi').className = 'dot bad';
+      $('txtApi').textContent = 'offline';
+    }
+    try {
+      const s = await api('/sensors');
+      lastSensors = s.sensors || [];
+      $('dotSensors').className = 'dot ' + (lastSensors.length ? 'ok' : '');
+      $('txtSensors').textContent = lastSensors.length;
+      if (currentView === 'tracing') renderSensors();
+    } catch (e) {}
+  }
+  refreshHealth();
+  setInterval(refreshHealth, 4000);
+
+  // ------------------------------------------------------------------
+  // Distributed tracing workspace
+  // ------------------------------------------------------------------
+  const corrFeed = [];
+  const MAX_FEED = 300;
+  let corrPaused = false;
+
+  document.querySelectorAll('.hubAddr').forEach(el => { el.textContent = location.hostname || 'SERVER_IP'; });
+
+  function stateBadge(state) {
+    const map = { matched: ['badge-ok', 'Matched'], unmatched: ['badge-bad', 'Lost'], late: ['badge-warn', 'Late'], probe2_only: ['badge-neutral', 'Server-only'] };
+    const [cls, label] = map[state] || ['badge-neutral', state];
+    return `<span class="badge ${cls}">${label}</span>`;
+  }
+
+  function pushCorr(rec, atEnd) {
+    if (atEnd) corrFeed.push(rec); else corrFeed.unshift(rec);
+    if (corrFeed.length > MAX_FEED) corrFeed.length = MAX_FEED;
+  }
+
+  window.renderCorrFeed = function() {
+    const want = $('corrStateFilter').value;
+    const rows = corrFeed.filter(r => !want || r.state === want).slice(0, 200);
+    $('corrBody').innerHTML = rows.length ? rows.map(r => `
+      <tr>
+        <td class="mono">${fmtTime(r.time_ns)}</td>
+        <td class="mono">${escapeHtml(r.fingerprint)}</td>
+        <td>${escapeHtml(r.proto || 'TCP')}</td>
+        <td class="mono">${r.probe != null ? (r.probe === 10 ? 'Router (10)' : 'Probe ' + r.probe) : '—'}</td>
+        <td>${stateBadge(r.state)}</td>
+        <td class="num mono">${r.delay_ms != null ? Number(r.delay_ms).toFixed(3) + ' ms' : '—'}</td>
+        <td>${r.router ? '<span class="badge badge-info">seen</span>' : '<span class="muted">—</span>'}</td>
+        <td>${r.drop_link ? `<span class="badge badge-bad">${r.drop_link === 'link_1' ? 'Link 1 (client→router)' : 'Link 2 (router→server)'}</span>` : '<span class="muted">—</span>'}</td>
+      </tr>`).join('') : `<tr class="empty-row"><td colspan="8">${corrFeed.length ? 'No records match this state.' : 'Waiting for correlation records… start probes to see traffic here.'}</td></tr>`;
+  };
+
+  window.pauseCorrFeed = function() {
+    corrPaused = !corrPaused;
+    $('btnCorrPause').innerHTML = corrPaused
+      ? '<svg class="icon"><use href="#i-play"/></svg> Resume'
+      : '<svg class="icon"><use href="#i-stop"/></svg> Pause';
+    if (!corrPaused) renderCorrFeed();
+  };
+
+  async function loadCorrHistory() {
+    try {
+      const data = await api('/correlations?limit=150');
+      corrFeed.length = 0;
+      for (const r of data.records || []) {
+        pushCorr({
+          time_ns: r.created_at_ns, fingerprint: r.fingerprint, proto: r.proto,
+          probe: r.client_probe_id, state: r.match_state, delay_ms: r.delay_ms,
+          router: r.router_observed, drop_link: r.drop_link,
+        }, true);
+      }
+      renderCorrFeed();
+    } catch (e) {}
+  }
+
+  function renderStats(stats) {
+    if (!stats) return;
+    $('kMatched').textContent = fmtNum(stats.matched);
+    $('kLost').textContent = fmtNum(stats.unmatched);
+    const loss = (stats.loss_rate || 0) * 100;
+    $('kLoss').textContent = loss.toFixed(2) + '%';
+    $('kLossCard').className = 'kpi ' + (loss > 5 ? 'bad' : loss > 1 ? 'warn' : 'good');
+    $('kAvg').textContent = (stats.avg_delay_ms || 0).toFixed(2) + ' ms';
+    $('kMax').textContent = (stats.max_delay_ms || 0).toFixed(2) + ' ms';
+    $('kP2').textContent = fmtNum(stats.probe2_only);
+    if (stats.link_1_drops != null) $('link1Drops').textContent = `${fmtNum(stats.link_1_drops)} drops`;
+    if (stats.link_2_drops != null) $('link2Drops').textContent = `${fmtNum(stats.link_2_drops)} drops`;
+    $('link1Drops').style.color = stats.link_1_drops ? 'var(--bad)' : '';
+    $('link2Drops').style.color = stats.link_2_drops ? 'var(--bad)' : '';
+  }
+
+  function setNode(prefix, online, meta) {
+    $(`dot${prefix}`).className = 'dot ' + (online ? 'ok' : '');
+    $(`meta${prefix}`).textContent = meta;
+    $(`node${prefix}`).classList.toggle('online', online);
+  }
+
+  function renderProbes(p) {
+    if (!p) return;
+    lastProbes = p;
+    const list = p.active_clients || [];
+    const clients = list.filter(c => (c.role || (c.probe_id === 2 ? 'server' : c.probe_id === 10 ? 'router' : 'client')) === 'client');
+    setNode('Client', clients.length > 0, clients.length ? clients.map(c => `#${c.probe_id} ${c.ip}`).join(', ') : 'offline');
+    setNode('Router', !!p.router_connected, p.router_connected ? `#10 ${p.router_ip}` : 'offline');
+    setNode('Server', !!p.probe2_connected, p.probe2_connected ? `#2 ${p.probe2_ip}` : 'offline');
+    $('probeHint').classList.toggle('hidden', (p.total_connected || 0) > 0);
+    $('probesBody').innerHTML = list.length ? list.map(c => {
+      const role = c.role || (c.probe_id === 2 ? 'server' : c.probe_id === 10 ? 'router' : 'client');
+      const ago = c.last_seen ? Math.max(0, Math.round(Date.now() / 1000 - c.last_seen)) + ' s ago' : '—';
+      return `<tr><td class="mono">#${c.probe_id}</td><td>${role}</td><td class="mono">${escapeHtml(c.ip)}</td><td class="num">${fmtNum(c.records)}</td><td class="muted">${ago}</td></tr>`;
+    }).join('') : '<tr class="empty-row"><td colspan="5">No probes connected</td></tr>';
+  }
+
+  function renderSensors() {
+    $('sensorsBody').innerHTML = lastSensors.length ? lastSensors.map(s => `
+      <tr>
+        <td><b>${escapeHtml(s.name)}</b><div class="muted mono" style="font-size:11px">${escapeHtml(s.sensor_id)}</div></td>
+        <td class="mono">${escapeHtml(s.iface)}</td>
+        <td class="mono">${escapeHtml(s.remote_ip)}</td>
+        <td class="num">${fmtNum(s.packets_received)}</td>
+        <td><button class="btn btn-sm" data-sensor="${escapeHtml(s.sensor_id)}"><svg class="icon"><use href="#i-eye"/></svg> View packets</button></td>
+      </tr>`).join('') : '<tr class="empty-row"><td colspan="5">No sensors connected · run <span class="code">router_sensor.py</span> on the router</td></tr>';
+    $('sensorsBody').querySelectorAll('button[data-sensor]').forEach(b => {
+      b.onclick = async () => {
+        await loadInterfaces();
+        const sel = $('ifaceSelect');
+        sel.value = `sensor:${b.dataset.sensor}`;
+        userSelectedIface = sel.value;
+        if (capturing) window.stopCapture();
+        window.clearPackets();
+        window.startCapture();
+      };
+    });
+  }
+
+  window.refreshTracing = async function() {
+    try {
+      const [stats, probes, hub] = await Promise.all([
+        api('/correlations/stats'), api('/probes'), api('/hub/stats').catch(() => null),
+      ]);
+      renderStats(stats);
+      renderProbes(probes);
+      if (hub) {
+        $('kInflight').textContent = fmtNum(hub.in_flight);
+        $('kTimeout').textContent = hub.timeout_ms;
+      }
+    } catch (e) {}
+    renderSensors();
+    if (!corrFeed.length) loadCorrHistory();
+  };
+  setInterval(() => { if (currentView === 'tracing') refreshTracing(); }, 3000);
+
+  window.runLiveDiagnostics = async function() {
+    try {
+      const res = await api('/alerts/diagnose?include_live=true', { method: 'POST' });
+      if (res.alerts_generated) {
+        notify(`${res.alerts_generated} alert(s) raised: ${res.alerts.map(a => a.category).join(', ')}`, 'warn', 6000);
+        bumpAlertCount(res.alerts_generated);
+      } else {
+        notify('Diagnostics finished · no problems detected in the latest records.', 'ok');
+      }
+      if (currentView === 'alerts') loadAlerts();
+    } catch (err) {
+      notify(`Diagnostics failed: ${err.message}`, 'bad');
+    }
+  };
+
+  // Live WebSocket feed (metrics every second + correlation/alert events)
+  let ws = null;
+  function connectWs() {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    try { ws = new WebSocket(`${proto}://${location.host}/ws/live`); } catch (e) { return; }
+    ws.onopen = () => { $('wsBadge').className = 'badge badge-ok'; $('wsBadge').textContent = 'Live feed: connected'; };
+    ws.onclose = () => {
+      $('wsBadge').className = 'badge badge-neutral';
+      $('wsBadge').textContent = 'Live feed: reconnecting…';
+      setTimeout(connectWs, 3000);
+    };
+    ws.onmessage = ({ data }) => {
+      let msg;
+      try { msg = JSON.parse(data); } catch (e) { return; }
+      if (msg.type === 'metrics') {
+        if (currentView === 'tracing') { renderStats(msg.stats); renderProbes(msg.probes); }
+      } else if (msg.type === 'correlation') {
+        pushCorr({
+          time_ns: Date.now() * 1e6, fingerprint: msg.fingerprint, proto: msg.proto,
+          probe: msg.probe_id, state: msg.match_state, delay_ms: msg.delay_ms,
+          router: msg.router_observed, drop_link: msg.drop_link,
+        });
+        if (currentView === 'tracing' && !corrPaused) scheduleFeedRender();
+      } else if (msg.type === 'alert') {
+        bumpAlertCount(1);
+        notify(`Alert: ${msg.category} (${msg.severity})`, msg.severity === 'critical' ? 'bad' : 'warn', 6000);
+        if (currentView === 'alerts') loadAlerts();
+      }
+    };
+  }
+  let feedPending = false;
+  function scheduleFeedRender() {
+    if (feedPending) return;
+    feedPending = true;
+    setTimeout(() => { feedPending = false; renderCorrFeed(); }, 250);
+  }
+  connectWs();
+
+  // ------------------------------------------------------------------
+  // Saved captures + flow query
+  // ------------------------------------------------------------------
+  window.loadCaptures = async function() {
+    let caps;
+    try { caps = await api('/captures'); } catch (err) {
+      $('capturesBody').innerHTML = `<tr class="empty-row"><td colspan="5">Could not load captures: ${escapeHtml(err.message)}</td></tr>`;
+      return;
+    }
+    caps = (caps || []).slice().reverse();
+    const sel = $('queryCapture');
+    const prev = sel.value;
+    sel.innerHTML = '<option value="">All captures</option>' + caps.map(c => `<option value="${c.id}">#${c.id} · ${escapeHtml(c.name)}</option>`).join('');
+    sel.value = prev;
+    $('capturesBody').innerHTML = caps.length ? caps.map(c => `
+      <tr>
+        <td class="num mono">${c.id}</td>
+        <td><b>${escapeHtml(c.name)}</b></td>
+        <td class="num">${fmtNum(c.packet_count)}</td>
+        <td class="muted">${escapeHtml(c.created_at || '')}</td>
+        <td>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn btn-sm btn-primary" data-act="open" data-id="${c.id}"><svg class="icon"><use href="#i-eye"/></svg> Open</button>
+            <button class="btn btn-sm" data-act="flows" data-id="${c.id}"><svg class="icon"><use href="#i-stream"/></svg> Flows</button>
+            <button class="btn btn-sm" data-act="diag" data-id="${c.id}"><svg class="icon"><use href="#i-activity"/></svg> Diagnose</button>
+          </div>
+        </td>
+      </tr>`).join('') : '<tr class="empty-row"><td colspan="5">No stored captures yet · upload a PCAP or run a live capture.</td></tr>';
+    const byId = Object.fromEntries(caps.map(c => [String(c.id), c]));
+    $('capturesBody').querySelectorAll('button[data-act]').forEach(b => {
+      const c = byId[b.dataset.id];
+      b.onclick = () => {
+        if (b.dataset.act === 'open') openStoredCapture(c.id, c.name, c.packet_count);
+        if (b.dataset.act === 'flows') showCaptureFlows(c.id);
+        if (b.dataset.act === 'diag') diagnoseCapture(c.id, c.name);
+      };
+    });
+  };
+
+  function renderFlows(flows, emptyMsg) {
+    $('flowsBody').innerHTML = flows.length ? flows.map(f => {
+      const t = f.five_tuple;
+      return `<tr>
+        <td class="num mono">${f.flow_id === -1 ? '—' : f.flow_id}</td>
+        <td>${escapeHtml(t.protocol)}</td>
+        <td class="mono">${escapeHtml(t.src_ip || '—')}</td><td class="num mono">${t.src_port || ''}</td>
+        <td class="mono">${escapeHtml(t.dst_ip || '—')}</td><td class="num mono">${t.dst_port || ''}</td>
+        <td class="num">${fmtNum(f.packet_count)}</td><td class="num">${fmtNum(f.byte_count)}</td>
+        <td class="num">${f.duration != null ? Number(f.duration).toFixed(3) + ' s' : '—'}</td>
+      </tr>`;
+    }).join('') : `<tr class="empty-row"><td colspan="9">${emptyMsg}</td></tr>`;
+  }
+
+  window.showCaptureFlows = async function(id) {
+    $('queryCapture').value = String(id);
+    $('queryInput').value = '';
+    try {
+      const data = await api(`/captures/${id}/flows?limit=1000`);
+      renderFlows(data.flows || [], 'This capture has no flows.');
+      notify(`Capture #${id}: ${fmtNum(data.count)} flows.`, 'ok', 2500);
+    } catch (err) { notify(`Could not load flows: ${err.message}`, 'bad'); }
+  };
+
+  window.runFlowQuery = async function() {
+    const capture = $('queryCapture').value;
+    const body = { filter: $('queryInput').value.trim(), capture_id: capture ? Number(capture) : null };
+    try {
+      const data = await api('/query', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      renderFlows(data.flows || [], 'No flows match this query.');
+      notify(`${fmtNum(data.count)} matching flow(s).`, 'ok', 2500);
+    } catch (err) { notify(`Query error: ${err.message}`, 'bad', 6000); }
+  };
+  $('queryInput').onkeydown = e => { if (e.key === 'Enter') runFlowQuery(); };
+
+  let queryFieldsLoaded = false;
+  async function loadQueryFields() {
+    if (queryFieldsLoaded) return;
+    try {
+      const data = await api('/query/fields');
+      $('queryFields').textContent = (data.fields || []).join(' · ');
+      queryFieldsLoaded = true;
+    } catch (e) {}
+  }
+
+  async function diagnoseCapture(id, name) {
+    try {
+      const res = await api(`/alerts/diagnose?capture_id=${id}`, { method: 'POST' });
+      if (res.alerts_generated) {
+        notify(`${name}: ${res.alerts_generated} alert(s) — see the Alerts tab.`, 'warn', 6000);
+        bumpAlertCount(res.alerts_generated);
+      } else {
+        notify(`${name}: no suspicious DNS activity found.`, 'ok');
+      }
+    } catch (err) { notify(`Diagnosis failed: ${err.message}`, 'bad'); }
+  }
+
+  // ------------------------------------------------------------------
+  // Alerts workspace
+  // ------------------------------------------------------------------
+  let unseenAlerts = 0;
+  function bumpAlertCount(n) {
+    if (currentView === 'alerts') return;
+    unseenAlerts += n;
+    const el = $('alertCount');
+    el.textContent = unseenAlerts > 99 ? '99+' : unseenAlerts;
+    el.classList.toggle('hidden', unseenAlerts === 0);
+  }
+  function resetAlertCount() { unseenAlerts = 0; $('alertCount').classList.add('hidden'); }
+
+  const CATEGORY_LABEL = {
+    PACKET_LOSS: 'Packet loss', BUFFERBLOAT: 'Bufferbloat', APP_FREEZE: 'Application freeze', DNS_EXFIL_SUSPECTED: 'DNS exfiltration suspected',
+  };
+
+  window.loadAlerts = async function() {
+    const cat = $('alertCategory').value;
+    let data;
+    try { data = await api(`/alerts?limit=200${cat ? '&category=' + encodeURIComponent(cat) : ''}`); } catch (err) {
+      $('alertsBody').innerHTML = `<tr class="empty-row"><td colspan="6">Could not load alerts: ${escapeHtml(err.message)}</td></tr>`;
+      return;
+    }
+    const alerts = data.alerts || [];
+    $('alertsBody').innerHTML = alerts.length ? alerts.map(a => {
+      const sevCls = a.severity === 'critical' ? 'badge-bad' : a.severity === 'warning' ? 'badge-warn' : 'badge-info';
+      const metrics = Object.entries(a.metrics || {}).map(([k, v]) => `<div><span class="muted">${escapeHtml(k)}</span> ${escapeHtml(typeof v === 'number' ? +v.toFixed(4) : v)}</div>`).join('');
+      return `<tr>
+        <td><span class="badge ${sevCls}">${escapeHtml(a.severity)}</span></td>
+        <td><b>${escapeHtml(CATEGORY_LABEL[a.category] || a.category)}</b></td>
+        <td>${escapeHtml(a.confidence)}</td>
+        <td class="mono" style="white-space:nowrap">${a.detected_at_ns ? new Date(a.detected_at_ns / 1e6).toLocaleString() : '—'}</td>
+        <td class="mono" style="font-size:11.5px">${metrics || '—'}</td>
+        <td style="max-width:420px">${escapeHtml(a.recommended_action)}</td>
+      </tr>`;
+    }).join('') : '<tr class="empty-row"><td colspan="6">No alerts · everything looks healthy.</td></tr>';
+  };
+
+  updateStatusBar();
 })();
 </script>
 </body>
