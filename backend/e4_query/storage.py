@@ -375,6 +375,29 @@ class CaptureStore:
             except sqlite3.Error as exc:
                 raise StorageError(f"failed to store correlations: {exc}") from exc
 
+    def clear_correlations(self, include_alerts: bool = False) -> dict[str, int]:
+        """Delete all stored correlation records (and optionally alerts)."""
+        with self._lock:
+            try:
+                with self._conn:
+                    corr = self._conn.execute("DELETE FROM correlation_records").rowcount
+                    alerts = (
+                        self._conn.execute("DELETE FROM diagnostic_alerts").rowcount
+                        if include_alerts else 0
+                    )
+            except sqlite3.Error as exc:
+                raise StorageError(f"failed to clear correlations: {exc}") from exc
+        return {"correlations_deleted": corr, "alerts_deleted": alerts}
+
+    def clear_alerts(self) -> int:
+        """Delete all stored diagnostic alerts; returns how many were removed."""
+        with self._lock:
+            try:
+                with self._conn:
+                    return self._conn.execute("DELETE FROM diagnostic_alerts").rowcount
+            except sqlite3.Error as exc:
+                raise StorageError(f"failed to clear alerts: {exc}") from exc
+
     def store_alert(self, alert: DiagnosticAlert) -> int:
         """Insert one DiagnosticAlert; returns its row id."""
         with self._lock:
@@ -535,10 +558,18 @@ class CaptureStore:
         loss_rate = loss_count / total if total else 0.0
 
         delay_rows = self._execute(
-            "SELECT AVG(delay_ns) as avg_d, MAX(delay_ns) as max_d "
+            # Records flagged CLOCK_SKEW_SUSPECT (flags bit 0: delay < 0 or > 5 s)
+            # measure the probes' clock difference, not the network: exclude them.
+            "SELECT AVG(delay_ns) as avg_d, MAX(delay_ns) as max_d, COUNT(*) AS n "
             "FROM correlation_records WHERE delay_ns IS NOT NULL "
-            "AND match_state = 'matched'", ()
+            "AND match_state = 'matched' AND (flags & 1) = 0", ()
         )
+        skew_rows = self._execute(
+            "SELECT COUNT(*) AS n FROM correlation_records "
+            "WHERE match_state = 'matched' AND (flags & 1) = 1", ()
+        )
+        delay_samples = delay_rows[0]["n"] if delay_rows else 0
+        skewed = skew_rows[0]["n"] if skew_rows else 0
         avg_d = delay_rows[0]["avg_d"] if delay_rows and delay_rows[0]["avg_d"] else 0
         max_d = delay_rows[0]["max_d"] if delay_rows and delay_rows[0]["max_d"] else 0
 
@@ -551,8 +582,41 @@ class CaptureStore:
         proto_rows = self._execute(
             "SELECT proto, COUNT(*) AS cnt FROM correlation_records GROUP BY proto", ()
         )
+        client_rows = self._execute(
+            "SELECT client_probe_id AS probe, "
+            "SUM(match_state = 'matched') AS matched, "
+            "SUM(match_state = 'unmatched') AS lost, "
+            "SUM(match_state = 'late') AS late, "
+            "SUM(match_state = 'unmatched' AND drop_link = 'link_1') AS link_1, "
+            "SUM(match_state = 'unmatched' AND drop_link = 'link_2') AS link_2, "
+            "SUM(router_observed) AS via_router, "
+            "AVG(CASE WHEN match_state = 'matched' AND (flags & 1) = 0 THEN delay_ns END) AS avg_d, "
+            "MAX(CASE WHEN match_state = 'matched' AND (flags & 1) = 0 THEN delay_ns END) AS max_d, "
+            "SUM(match_state = 'matched' AND (flags & 1) = 1) AS skewed, "
+            "MAX(created_at_ns) AS last_ns "
+            "FROM correlation_records WHERE client_probe_id IS NOT NULL "
+            "GROUP BY client_probe_id ORDER BY client_probe_id", ()
+        )
+        by_client = []
+        for r in client_rows:
+            seen = (r["matched"] or 0) + (r["lost"] or 0) + (r["late"] or 0)
+            by_client.append({
+                "probe_id": r["probe"],
+                "matched": r["matched"] or 0,
+                "lost": r["lost"] or 0,
+                "late": r["late"] or 0,
+                "link_1_drops": r["link_1"] or 0,
+                "link_2_drops": r["link_2"] or 0,
+                "via_router": r["via_router"] or 0,
+                "loss_rate": round((r["lost"] or 0) / seen, 4) if seen else 0.0,
+                "avg_delay_ms": round((r["avg_d"] or 0) / 1_000_000, 3),
+                "max_delay_ms": round((r["max_d"] or 0) / 1_000_000, 3),
+                "clock_skew_records": r["skewed"] or 0,
+                "last_seen_ns": r["last_ns"],
+            })
 
         return {
+            "by_client": by_client,
             "link_1_drops": links.get("link_1", 0),
             "link_2_drops": links.get("link_2", 0),
             "by_protocol": {r["proto"]: r["cnt"] for r in proto_rows},
@@ -564,6 +628,8 @@ class CaptureStore:
             "loss_rate": round(loss_rate, 4),
             "avg_delay_ms": round((avg_d or 0) / 1_000_000, 3),
             "max_delay_ms": round((max_d or 0) / 1_000_000, 3),
+            "delay_samples": delay_samples,
+            "clock_skew_records": skewed,
         }
 
     def _execute(self, sql: str, params: Sequence[Any]) -> list[sqlite3.Row]:

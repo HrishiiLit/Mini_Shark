@@ -122,6 +122,8 @@ class CorrelationHub:
 
         self.records: list[CorrelationRecord] = []
         self.connected_probes: dict[str, dict[str, Any]] = {}
+        # probe id -> last IP it connected from (kept after disconnect, for labels)
+        self.known_probes: dict[int, str] = {}
 
         self.stats: dict[str, int] = {
             "matched": 0,
@@ -603,6 +605,7 @@ class CorrelationHub:
                 info["records"] += 1
                 # The record's probe id is authoritative (preamble may say 0).
                 info["probe_id"] = telemetry.probe_id
+                self.known_probes[telemetry.probe_id] = info["ip"]
             self.ingest(telemetry)
 
     def probe_status(self) -> dict[str, Any]:
@@ -653,4 +656,5 @@ class CorrelationHub:
             "router_ip": r["ip"] if r else None,
             "active_clients": active_list,
             "total_connected": len(deduped_active),
+            "known_probes": {str(k): v for k, v in self.known_probes.items()},
         }

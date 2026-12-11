@@ -1,235 +1,371 @@
-# Mini-Shark — Network Traffic Monitoring, Protocol Analysis & Distributed Multi-Point Latency Tracing
+# Mini-Shark — Network Traffic Monitoring, Protocol Analysis & Multi-Point Latency Tracing
 
 [![CI](https://github.com/Janaki1711/Minyaa/actions/workflows/ci.yml/badge.svg)](https://github.com/Janaki1711/Minyaa/actions/workflows/ci.yml)
 [![Tests](https://img.shields.io/badge/pytest-passing-brightgreen.svg)](tests/)
-[![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.14-blue.svg)](pyproject.toml)
-[![Frontend](https://img.shields.io/badge/frontend-React%2019%20%2B%20Three.js-61DAFB.svg)](frontend/)
-[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 
-**Course Project:** Network Traffic Monitoring & Protocol Analysis Mini-Project (`23ECNP301`)
+**Course project:** Network Traffic Monitoring & Protocol Analysis Mini-Project (`23ECNP301`)
 **Department:** Computer Science & Engineering (Artificial Intelligence), KLE Technological University
-**Team 07** · Guide: **Prof. Pooja Shettar** · Academic Year: 2026–2027
+**Team 07** · Guide: **Prof. Pooja Shettar** · Academic year 2026–2027
+
+Mini-Shark is a Wireshark-style packet analyser that also does something Wireshark cannot do on its own:
+it follows the **same packet** as it crosses several machines (client → router → server), measures the
+one-way delay, and tells you **on which link** a packet was lost.
 
 ---
 
-## Academic Engine Register & Ownership
-
-Following the verified course specification (`project_spec.txt`):
-
-| Engine | Approved Engine Name | Student Owner | USN | Main Responsibility & Deliverables | Primary Code Directory |
-| :---: | :--- | :--- | :---: | :--- | :--- |
-| **E1** | **Capture & Ingestion** | **M Janaki** | `01fe24bci067` | Live wire packet capture, interface sniffing, PCAP/PCAPNG ingestion, producer-consumer queue, and 50-pkt / 20ms batching buffers. | [`backend/e1_capture/`](backend/e1_capture/) |
-| **E2** | **Protocol Analysis & Packet Dissection** | **Chhavi Mishra** | `01fe24bci066` | Layered L2–L7 protocol decoding, field byte-span mapping, 64-bit BLAKE2b invariant fingerprinting, and DNS Shannon entropy $H(X)$. | [`backend/e2_dissection/`](backend/e2_dissection/) |
-| **E3** | **Filtering & Query / Correlation Hub** | **Hrishikesh Patil** | `01fe24bci043` | Wireshark AST display filter engine (Mode 1), and TCP `:9000` multi-point correlation hub with 500ms sliding min-heap & drop localization (Mode 2). | [`backend/e3_flows/`](backend/e3_flows/) |
-| **E4** | **Statistics, Flow & Expert Analysis** | **Vaibhav Kumar** | `01fe24bci0...` | 5-tuple flow aggregation, SQLite WAL persistence, 4 deterministic incident rules, FastAPI REST/WebSocket (`:8001`), and React UI (`:5173`). | [`backend/e4_query/`](backend/e4_query/), [`frontend/`](frontend/) |
+## Contents
+1. [What it does](#1-what-it-does)
+2. [Team and engines](#2-team-and-engines)
+3. [Architecture](#3-architecture)
+4. [The four engines in detail](#4-the-four-engines-in-detail)
+5. [Subject concepts involved](#5-subject-concepts-involved)
+6. [Tech stack](#6-tech-stack)
+7. [Workflows](#7-workflows)
+8. [Getting started](#8-getting-started)
+9. [The VM lab (2 clients, router, server)](#9-the-vm-lab-2-clients-router-server)
+10. [API reference (summary)](#10-api-reference-summary)
+11. [Testing](#11-testing)
+12. [Implementation plan](#12-implementation-plan)
+13. [Repository layout](#13-repository-layout)
+14. [Known limitations](#14-known-limitations)
 
 ---
 
-## Dual-Mode Architecture
+## 1. What it does
 
-Mini-Shark operates in two complementary modes to serve both academic laboratory evaluations and distributed multi-host deployments:
+| Mode | Purpose | Example question it answers |
+|---|---|---|
+| **Packet Analyzer** | Capture live traffic or open a `.pcap/.pcapng`, decode every layer, inspect the protocol tree and raw bytes, filter, follow TCP streams, view statistics. | "Show me every HTTP request client 2 sent to port 8080." |
+| **Distributed Tracing** | Probes on several machines report a compact fingerprint of every packet; a central hub matches the reports. | "Did this packet reach the server? How long did it take? If it was lost — between the client and the router, or between the router and the server?" |
 
-### Mode 1: Wireshark-Parity Packet Analyzer (Single-Laptop Mode)
-Designed for immediate demonstration, code defense, and offline trace inspection without requiring external physical hardware:
-* **Live Sniffing & PCAP Replay:** Captures live traffic using zero-dependency Linux `AF_PACKET` raw sockets or Windows `Scapy + Npcap`, or uploads `.pcap` / `.pcapng` trace files.
-* **Deep Packet Inspection (DPI):** Fully decodes Ethernet II, 802.1Q VLAN, ARP, IPv4, IPv6, TCP, UDP, ICMP, DNS, HTTP/1.x, and TLS ClientHello.
-* **Synchronized Hex Dump:** Hovering a protocol-tree field highlights its bytes in the hex/ASCII dump (offsets are derived from the decoded header layout in the UI).
-* **Display Filter Engine:** Includes a full Lexer, recursive-descent AST parser, and SQL compiler supporting Wireshark expressions (e.g. `ip.src == 192.168.1.15 && tcp.port == 80`).
-* **Web UI (4 workspaces):** Packet Analyzer (packet table, protocol tree, hex dump, display filters, Follow TCP Stream, statistics), Distributed Tracing (probe topology, Link 1 / Link 2 drop counts, live correlation feed), Saved Captures (reopen captures, flows, flow queries) and Alerts.
+Everything shown in the web UI comes from **real captured frames** — the UI contains no simulated or demo traffic.
 
-### Mode 2: Distributed Multi-Point Telemetry & Latency Tracing (Multi-Host Mode)
-Designed for multi-hop physical testbeds (2 to 4 laptops, or multi-VM environments):
-* **Path-Invariant Fingerprinting:** Computes 64-bit BLAKE2b digests from invariant headers (`ip.src`, `ip.dst`, `ip.proto`, `ip.id`, plus `tcp.src_port`/`dst_port`/`seq`, `udp.src_port`/`dst_port`/`length`, or `icmp.type`/`code`/`id`/`seq`) while stripping mutable fields (TTL, IP checksum, MACs).
-* **Compact 24-Byte Telemetry (`!QQIBBH`):** Streams 24-byte records over TCP `:9000` after a 16-byte `MSHK` preamble.
-* **MTU-Aligned Batching:** Buffers up to 50 records (`1,200 B` payload $\le 1500$ MTU) or flushes after `20 ms` with Nagle disabled (`TCP_NODELAY = 1`).
-* **Drop Localization:** Classifies silent packet drops to **Link 1** (Client $\to$ Router) vs **Link 2** (Router $\to$ Server) using intermediate Router Probe 10.
-* **3D WebGL Topology Observatory:** React 19 + Three.js canvas displaying real-time quadratic Bézier particle flights, shockwave drop rings, and live latency statistics.
+---
 
-```text
-┌───────────────────────────────── Data Plane (In-Band Application Traffic) ────────────────────────┐
-│                                                                                                    │
-│   [Client 1 / Laptop 1] ────Link 1────▶ [Windows/Linux Router / Laptop 3] ────Link 2────▶ [Client 2 / Laptop 2]
-│   (Probe 11 - Ingress)                     (Probe 10 - Transit L3)                          (Probe 2 - Egress)     │
-│                                                                                                    │
-└────────────────────────────────────────────────────────────────────────────────────────────────────┘
-          │                                         │                                         │
-          └───────────── Out-of-Band Telemetry (24-byte Records over TCP :9000) ──────────────┘
-                                                    ▼
-                                  [Central Observatory Hub / Laptop 4]
-                                       FastAPI :8001 + E3 Hub :9000
-                                         React + Three.js UI :5173
+## 2. Team and engines
+
+| Engine | Name (course spec) | Owner | USN | Main code |
+|:---:|---|---|:---:|---|
+| **E1** | Capture & Ingestion | M Janaki | `01fe24bci067` | [`backend/e1_capture/`](backend/e1_capture/) |
+| **E2** | Protocol Analysis & Packet Dissection | Chhavi Mishra | `01fe24bci066` | [`backend/e2_dissection/`](backend/e2_dissection/) |
+| **E3** | Filtering & Query / Flows & Correlation | Hrishikesh Patil | `01fe24bci043` | [`backend/e3_flows/`](backend/e3_flows/) |
+| **E4** | Statistics, Flow & Expert Analysis | Vaibhav Kumar | `01fe24bci0…` | [`backend/e4_query/`](backend/e4_query/) |
+
+Shared pieces: data models ([`backend/models.py`](backend/models.py)), engine interfaces
+([`backend/interfaces.py`](backend/interfaces.py)), typed errors ([`backend/errors.py`](backend/errors.py)),
+the offline pipeline ([`backend/pipeline.py`](backend/pipeline.py)), the REST/WebSocket API
+([`backend/api/routes.py`](backend/api/routes.py)) and the web UI ([`backend/static/index.html`](backend/static/index.html)).
+
+---
+
+## 3. Architecture
+
+### Data flow through the engines
+
+```
+ NIC / PCAP ─► E1 Capture ─► E2 Dissection ─────────────► E3 Flows / Correlation ─► E4 Storage · Query · Diagnostics ─► Web UI
+              (Packet)        (layers, BLAKE2b               (5-tuple flows,              (SQLite, filter language,
+                               fingerprint, DNS entropy)      matched / lost packets)      alerts, statistics)
 ```
 
+### Two data pipelines feed the web UI
+
+```
+ Pipeline A — full packets (Packet Analyzer)
+   router NIC ─► router_sensor.py ─► WebSocket /ws/sensor ─► E2 on the server ─► SSE /captures/stream ─► browser
+
+ Pipeline B — fingerprints (Distributed Tracing)
+   every probe: capture ─► E2 ─► 64-bit fingerprint ─► 24-byte record ─► TCP :9000 ─► correlation hub ─► SQLite + WebSocket /ws/live ─► browser
+```
+
+### Processes and ports
+
+| Component | Runs on | Port | File |
+|---|---|---|---|
+| Web UI + REST/SSE/WebSocket API | server | **8001** | [`backend/main.py`](backend/main.py) |
+| Correlation hub (probe telemetry) | server (same process) | **9000/TCP** | [`backend/e3_flows/correlator.py`](backend/e3_flows/correlator.py) |
+| Probe | each traced machine | → 9000 | [`run_probe.py`](run_probe.py) |
+| Remote packet sensor | router | → 8001 `/ws/sensor` | [`router_sensor.py`](router_sensor.py) |
+| ARP spoofer (lab only) | router | — | [`arp_spoof.py`](arp_spoof.py) |
+| Test target app | server | 8080 HTTP, 9500 UDP | [`scripts/traffic_receiver.py`](scripts/traffic_receiver.py) |
+
 ---
 
-## Quick Start Guide
+## 4. The four engines in detail
 
-### 1. Single-Laptop Unified Launcher (Mode 1 & Local Mode 2)
-The easiest way to run everything on one machine:
+### E1 — Capture & Ingestion · [`backend/e1_capture/`](backend/e1_capture/)
+- **Linux:** raw `AF_PACKET` socket (`SOCK_RAW`, `ETH_P_ALL`) bound to an interface, **promiscuous mode** via
+  `PACKET_ADD_MEMBERSHIP`, `select()` with short timeouts, one persistent socket (no frames lost between bursts).
+  No third-party libraries; needs root or `CAP_NET_RAW`.
+- **Windows:** Scapy + Npcap driver; kernel-side **BPF filters**.
+- **PCAP/PCAPNG files:** format detected from the **magic number** (byte order and µs/ns timestamps), records
+  streamed with a generator (large files never fully in memory), truncated records raise `CorruptCaptureError`.
+  PCAPNG via `dpkt`.
+- Output: `Packet(index, timestamp, length, raw_bytes)`.
+
+### E2 — Protocol Analysis & Dissection · [`backend/e2_dissection/`](backend/e2_dissection/)
+- **Layered parser driven by a dispatch table** (`DissectorRegistry`): `(namespace, id) → handler`, e.g.
+  `ethertype 0x0800 → IPv4`, `ipproto 6 → TCP`, `port 53 → DNS`. Each handler returns
+  `(layer, payload, next_dispatch)`; adding a protocol is one `register()` call.
+- Protocols: Ethernet II, 802.1Q VLAN, ARP, IPv4 (incl. fragment detection), IPv6, TCP, UDP, ICMP/ICMPv6,
+  DNS (with name-compression pointers, max 16 jumps), HTTP/1.x, TLS record/handshake, DHCP.
+- **Error containment:** a damaged header never stops a capture — the packet keeps the layers decoded so far.
+- **Path-invariant fingerprint:** BLAKE2b with an 8-byte digest over fields that routers do *not* change
+  (IP src/dst/protocol/ID, TCP ports+seq, UDP ports+length, ICMP type/code/id/seq). TTL, checksums and MACs are
+  excluded. Fields are name-tagged before hashing so different protocols cannot collide.
+- **DNS Shannon entropy** of the query name (H > 4.2 bits ⇒ suspected DNS tunnelling).
+- **Telemetry record:** 24 bytes, `struct "!QQIBBH"` (fingerprint, timestamp ns, seq, probe id, type flags,
+  length). Record types: 1 TCP, 2 UDP, **3 heartbeat**, 4 DNS, 5 HTTP, 6 ICMP.
+
+### E3 — Flows & Correlation · [`backend/e3_flows/`](backend/e3_flows/)
+- **Offline flows** (`FlowGrouper`): conversations keyed by a **canonical 5-tuple** (endpoints sorted so A→B and
+  B→A share one flow); packets without a 5-tuple go to an explicit "ungrouped" bucket.
+- **Correlation hub** (`CorrelationHub`, asyncio TCP server on :9000):
+  - **Hash table** `fingerprint → FIFO queue` of waiting observations — O(1) matching, retransmissions paired in order.
+  - **Binary min-heap** of deadlines with lazy deletion — O(log n) expiry; a background task expires every 100 ms.
+  - Match window **500 ms**; result per packet: *matched* (with delay T₂ − T₁), *lost on Link 1* (router never saw
+    it), *lost on Link 2* (router saw it, server did not), or *server-only*.
+  - Robust to real lab effects: heartbeats ignored, exact re-sends ignored (bounded `OrderedDict` cache), duplicate
+    router copies ignored, slow client batches waited for, capacity cap of 50 000 in-flight entries.
+- A stricter reference implementation (`CorrelationEngine` + `TelemetryServer`) documents the formal wire contract.
+
+### E4 — Storage, Query, Statistics & Diagnostics · [`backend/e4_query/`](backend/e4_query/)
+- **SQLite in WAL mode**, parameterised SQL only, batched writes, schema migrations via `PRAGMA user_version`
+  (now v3: protocol, router-seen, drop link, client probe per record).
+- **Flow query language** (`compile_filter`): regex **lexer** → **recursive-descent parser** (`&&` binds tighter
+  than `||`) → AST → parameterised `WHERE` clause. Example: `protocol == "TCP" && bytes > 1000`.
+- **Statistics:** totals, loss rate, delay (clock-skewed records excluded), Link 1/Link 2 drops, per-client health.
+- **Diagnostic rules** (at most one alert per type per minute):
+
+| Rule | Fires when |
+|---|---|
+| Packet loss | > 5 % of traced packets lost (critical > 20 %); reports Link 1/Link 2 split and worst client |
+| Bufferbloat | least-squares slope of delay > 0.5 ms per packet (queue building up) |
+| Application freeze | average one-way delay > 150 ms |
+| DNS exfiltration | any DNS query name with entropy > 4.2 bits |
+
+---
+
+## 5. Subject concepts involved
+
+### Computer networks
+- **OSI / TCP-IP layering** — the dissector walks L2 → L7 exactly as the layers are encapsulated.
+- **Ethernet & MAC addressing**, **ARP** (IP → MAC resolution) and **ARP spoofing** (used in the lab to place the
+  router in the path of a same-subnet client).
+- **IPv4/IPv6** headers, **TTL** decrement per hop, header checksums, **fragmentation**.
+- **IP routing** (default gateway, return routes, `ip_forward`), **NAT / masquerading**.
+- **TCP** (3-way handshake, sequence/ack numbers, flags, windows, retransmissions), **UDP**, **ICMP** echo.
+- **Application protocols:** DNS (incl. name compression), HTTP/1.x, TLS records, DHCP.
+- **MTU** (1500 B) and batching; **Nagle's algorithm** and `TCP_NODELAY`.
+- **Packet capture:** raw sockets, promiscuous mode, **BPF** filters, PCAP/PCAPNG formats.
+- **Network measurement:** one-way delay, loss localisation, clock synchronisation (NTP).
+
+### Data structures & algorithms
+| Concept | Where | Cost |
+|---|---|---|
+| Hash table (dict) | hub matching, decoder registry, flow grouping | O(1) |
+| FIFO queue (deque) | packets with the same fingerprint | O(1) |
+| Binary min-heap + lazy deletion | match deadlines / timeouts | O(log n) |
+| LRU-style bounded cache (OrderedDict) | duplicate / replay detection | O(1) |
+| B-tree indexes (SQLite) | stored records | O(log n) |
+| Lexer + recursive-descent parser + AST | flow query language, probe filters | O(length) |
+| Canonical keys (sorted endpoints) | bidirectional flows | — |
+
+### Hashing & information theory
+- **Cryptographic hash as an identifier:** BLAKE2b-64; collision probability ≈ n² / 2⁶⁵ (≈ 7·10⁻¹¹ for 50 000
+  packets in flight).
+- **Shannon entropy** H(X) = −Σ p(x) log₂ p(x) for DNS tunnelling detection.
+
+### Statistics
+- Loss rate, mean/max delay, **least-squares linear regression** (bufferbloat trend).
+
+### Operating systems & concurrency
+- **Event-loop concurrency** (`asyncio`): one thread serves all probe connections without locks.
+- Threads for blocking capture calls (`run_in_executor`), processes/daemons (`setsid`), Linux capabilities.
+
+### Databases
+- SQLite, **write-ahead logging**, transactions, parameterised queries (**SQL-injection** defence), migrations.
+
+### Web & software engineering
+- REST, **Server-Sent Events**, **WebSockets** (text + binary frames), single-page UI.
+- Engine interfaces/contracts, typed errors, unit + integration testing, CI.
+
+---
+
+## 6. Tech stack
+
+| Layer | Technology |
+|---|---|
+| Language | Python 3.10+ |
+| Capture | Linux `AF_PACKET` raw sockets (stdlib), Scapy + Npcap (Windows), `dpkt` (PCAPNG) |
+| Hashing | `hashlib.blake2b` |
+| Concurrency | `asyncio`, `threading` |
+| API server | FastAPI + Uvicorn (REST, SSE, WebSocket) |
+| Storage | SQLite 3 (WAL) |
+| Web UI | Single-file HTML/CSS/vanilla JavaScript ([`backend/static/index.html`](backend/static/index.html)), Inter + JetBrains Mono fonts |
+| Optional UI | React 19 + Vite + Three.js + Zustand 3-D topology ([`frontend/`](frontend/)) |
+| Lab | VMware Workstation, Ubuntu 22.04 VMs, NetworkManager (`nmcli`), `iptables`, `tc netem` |
+| Automation | Paramiko (SSH) in [`scripts/launch_3vm_lab.py`](scripts/launch_3vm_lab.py) |
+| Testing | pytest, httpx/anyio, GitHub Actions |
+
+---
+
+## 7. Workflows
+
+### A. Analyse a PCAP file
+1. *Packet Analyzer → Open PCAP* (or `POST /captures`).
+2. E1 reads the file → E2 decodes every packet → E3 groups flows → E4 stores packets, layers and flows.
+3. The UI loads the decoded packets: table, protocol tree (key facts per layer), hex dump, statistics.
+4. *Saved Captures* lets you reopen it, list flows, run flow queries and run diagnostics.
+
+### B. Live capture (local NIC or router sensor)
+1. Pick a source (*Remote Sensor: Router-VM* in the lab) → *Start*.
+2. Frames stream to the browser over SSE; each is dissected once on the server.
+3. Use display filters (`ip.addr == 192.168.140.10`, `tcp.port == 8080`, `not arp`, …) or the *Protocol* dropdown.
+
+### C. Distributed tracing (one HTTP request from client 2)
+```
+t=0       client 2 sends GET /item/5           → probe #12 reports fingerprint F, time T1
+t≈0.6 ms  router forwards it (ens38 → ens33)   → probe #10 reports F, time TR   (sensor also streams the full frame)
+t≈1.2 ms  server receives it                   → probe #2  reports F, time T2
+hub: three reports with the same F → MATCHED, client #12, via router, delay = T2 − T1
+```
+If the server never reports F within 500 ms the packet is **lost** — on **Link 1** if the router never saw it,
+on **Link 2** if it did. Results are stored, pushed live to the dashboard, and checked by the diagnostic rules.
+
+---
+
+## 8. Getting started
+
 ```bash
-# Clone the repository
 git clone https://github.com/Janaki1711/Minyaa.git
 cd Minyaa
-
-# Create virtual environment and install dependencies
 python -m venv .venv
-
-# Windows (PowerShell):
-.\.venv\Scripts\Activate.ps1
+# Windows: .\.venv\Scripts\Activate.ps1      Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
 
-# Linux / macOS:
-source .venv/bin/activate
-pip install -r requirements.txt
-
-# Start Universal Launcher (FastAPI :8001 + E3 Hub :9000 + Dashboard)
-python run_minishark.py
-# Or on Windows with automatic UAC elevation & portproxy cleanup:
-.\run_as_admin.bat
+python run_minishark.py            # UI + API on :8001, hub on :9000
 ```
-* `run_minishark.py` automatically requests Windows UAC Administrator elevation for Npcap live wire capture (bypass with `--no-elevate`) and automatically falls back to free TCP ports if `8001` or `9000` are already in use.
-* **Web UI (Wireshark & Observatory):** [http://localhost:8001/](http://localhost:8001/) (starts idle without auto-capturing; also served at `/dashboard`; deep links `/#tracing`, `/#captures`, `/#alerts`, `/#capture=<id>`)
-* **3D Observatory (React, optional):** `cd frontend && npm run dev` → [http://localhost:5173](http://localhost:5173)
-* **Interactive OpenAPI Docs:** [http://localhost:8001/docs](http://localhost:8001/docs)
+Open **http://localhost:8001/** (also `/dashboard`; API docs at `/docs`). Deep links: `/#tracing`, `/#captures`,
+`/#alerts`, `/#capture=<id>&frame=<n>&filter=<expr>`.
 
-### 2. Live Wi-Fi Sniffing Terminal Demo
-Sniff live wire packets from your network interface and display extracted fields, BLAKE2b fingerprints, and Shannon entropy directly in the terminal:
+Live capture needs **Administrator** (Windows + Npcap) or **root / `CAP_NET_RAW`** (Linux).
+
+**Run a probe** on any machine:
 ```bash
-# Windows (Run PowerShell as Administrator):
-python live_demo.py --count 25
-
-# Linux (Root / sudo):
-sudo python3 live_demo.py --count 25
+sudo python3 run_probe.py --role client --probe-id 11 --server <server-ip>:9000 --iface ens33 \
+     --filter "host <client-ip> and host <server-ip>"
+# roles: client | router (id 10) | server (id 2); --dedup-ms 50 drops forwarded copies on shared segments
 ```
 
-### 3. Distributed 4-Laptop Physical Deployment (Mode 2)
-For physical laboratory testing across 4 laptops:
-* **Laptop 4 (Central Server Hub — Linux):**
-  ```bash
-  ./start_server.sh
-  ```
-  *(Launches Backend `:8001`, E3 Hub `:9000`, Vite UI `:5173`, and local Egress Probe 2).*
-* **Laptop 3 (Intermediate Router — Windows/Linux):**
-  ```powershell
-  # Windows (Admin PowerShell):
-  .\start_router.bat
-  ```
-  *(Enables pure L3 forwarding, launches Transit Probe 10, and opens interactive NetEm fault injection).*
-* **Laptop 1 (Client 1 — Arch Linux / Ubuntu):**
-  ```bash
-  ./start_client_linux.sh
-  ```
-  *(Starts Ingress Probe 11 and launches automated traffic benches).*
-* **Laptop 2 (Client 2 — Windows):**
-  ```powershell
-  .\start_client_windows.bat
-  ```
-  *(Starts Egress Probe 2 and lightweight traffic receiver).*
-
-*For the complete step-by-step physical lab runbook, see [`docs/four_laptop_deployment_guide.md`](docs/four_laptop_deployment_guide.md).*
-
-### 4. Design B: Remote Router Tap & Full-Frame Live Dissection
-For single-subnet or multi-NIC VM/lab deployments where you want full Wireshark L2–L7 dissection on the central hub without installing probes on every client:
-* **Server Hub (Linux):**
-  ```bash
-  ./scripts/start_server_design_b.sh
-  ```
-  *(Starts the target `traffic_receiver.py` on `:8080`/`:9500` and FastAPI backend on `:8001` with `cap_net_raw,cap_net_admin` capabilities).*
-* **Router Tap VM (Linux):**
-  ```bash
-  sudo ./scripts/start_router_design_b.sh <IFACE> <SERVER_IP> <CLIENT_IPS>
-  ```
-  *(Enables L3 forwarding, runs `arp_spoof.py` for transparent single-subnet L2 interception, and launches `router_sensor.py --dedup` streaming batched raw Ethernet frames over WebSocket `/ws/sensor` to `:8001`, where the UI auto-selects `sensor:<id>`).*
+**Standalone hub** (no web UI): `python run_e3_server.py --port 9000`
 
 ---
 
-## Bandwidth & Telemetry Efficiency
+## 9. The VM lab (2 clients, router, server)
 
-Mini-Shark does not mirror full packets across the network (unlike ERSPAN/GRE). Instead, it transmits lightweight metadata:
-* **24-byte wire record (`ProbeTelemetry`, `!QQIBBH`):** `fingerprint` (8 B), `timestamp_ns` (8 B), `seq` (4 B), `probe_id` (1 B), `type_flags` (1 B), `captured_len` (2 B), preceded by a one-time 16-byte `MSHK` connection preamble.
-* **MTU-aligned dual-trigger batching (`run_probe.py`):** Buffers up to **50 records** (`1,200 B` payload $\to 1,254$ B wire frame $\le 1,500$ B Ethernet MTU) **or** flushes partial batches after **`20 ms`** (well inside the `500 ms` correlation deadline).
-* **Zero Nagle stalls:** `TCP_NODELAY = 1` prevents up to ~40 ms delayed-ACK buffering stalls on partial batches.
-* **Anti-loop filter (`is_infra`):** Probes automatically exclude control traffic (`:9000`, `:5173`, `:8001`, `:22`, mDNS/SSDP/NTP/broadcasts).
+```
+ client  192.168.130.129 ─(same subnet, ARP-spoofed)─┐
+                                                       ├─ router ens33 192.168.130.130 ─► server 192.168.130.128
+ client2 192.168.140.10  ─(own subnet, routed)── router ens38 192.168.140.254           (UI :8001, hub :9000, app :8080/:9500)
+```
 
----
+| Command (Windows) | What it does |
+|---|---|
+| `start_3vm_lab.bat` | Boots the VMs, starts Mini-Shark + target app on the server, ARP spoofer + NAT + sensor (ens33, ens38) on the router, probes #2/#10/#11/#12, opens the UI. **No traffic is generated.** |
+| `start_3vm_lab.bat --traffic` | Additionally starts an automated load generator on both clients (off by default). |
+| `stop_3vm_lab.bat [--shutdown-vms]` | Stops all Mini-Shark processes (and optionally the VMs). |
 
-## Repository Scripts & Utilities
+Mini-Shark does **not** auto-start after a VM reboot — run `start_3vm_lab.bat` again.
 
-| Script | Purpose | Operating System |
-| :--- | :--- | :--- |
-| [`run_minishark.py`](run_minishark.py) | Universal one-laptop launcher (Backend, E3 Hub, Dashboard, UAC auto-elevation, free-port fallback). | Cross-platform |
-| [`run_as_admin.bat`](run_as_admin.bat) / [`.ps1`](run_as_admin.ps1) | Windows Administrator launcher clearing conflicting `portproxy` rules before starting `run_minishark.py`. | Windows |
-| [`live_demo.py`](live_demo.py) | Terminal live Wi-Fi capture, dissection, and Shannon entropy demo. | Windows / Linux |
-| [`run_probe.py`](run_probe.py) | Standalone Mode 2 probe CLI (supports `--role client`, `router`, `server`). | Linux (AF_PACKET) / Windows (Npcap) |
-| [`run_probe.sh`](run_probe.sh) / [`.bat`](run_probe.bat) | Zero-install wrappers to launch edge probes. | Linux / Windows |
-| [`router_sensor.py`](router_sensor.py) | Design B remote router sensor streaming batched raw frames over `WS /ws/sensor` with multi-NIC deduplication. | Linux (AF_PACKET) / Windows (Npcap) |
-| [`arp_spoof.py`](arp_spoof.py) | Pure `AF_PACKET` L2 ARP spoofer for single-subnet router interception without client route changes. | Linux |
-| [`scripts/start_server_design_b.sh`](scripts/start_server_design_b.sh) | Launches Design B Server Hub (`traffic_receiver.py` + FastAPI `:8001`). | Linux |
-| [`scripts/start_router_design_b.sh`](scripts/start_router_design_b.sh) | Enables L3 forwarding/NAT and starts `arp_spoof.py` + `router_sensor.py --dedup`. | Linux |
-| [`start_server.sh`](start_server.sh) / [`stop_server.sh`](stop_server.sh) | All-in-one runner and teardown for the Central Server Hub. | Linux |
-| [`start_router.sh`](start_router.sh) / [`.bat`](start_router.bat) / [`.ps1`](start_router.ps1) | Intermediate router runner with fault injection benches. | Linux / Windows |
-| [`start_client_linux.sh`](start_client_linux.sh) | Client 1 runner with automated traffic generators. | Linux |
-| [`start_client_windows.bat`](start_client_windows.bat) / [`.ps1`](start_client_windows.ps1) | Client 2 runner with traffic receiver services. | Windows |
-| [`benchmark_e3.py`](benchmark_e3.py) | Synthetic correlation benchmark (10,000+ matches/sec verification). | Cross-platform |
-| [`test_anomalies.py`](test_anomalies.py) | End-to-end integration test validating the 4 diagnostic rules. | Cross-platform |
-| [`populate_demo_data.py`](populate_demo_data.py) | Seeds `mini_shark.db` with realistic multi-probe correlation records. | Cross-platform |
-| [`query_demo.py`](query_demo.py) | CLI demo evaluating Wireshark display filters against SQLite. | Cross-platform |
-| [`scripts/traffic_generator.py`](scripts/traffic_generator.py) | Workload generator (HTTP GET/POST, UDP stream, TCP burst, DNS). | Cross-platform |
-| [`scripts/traffic_receiver.py`](scripts/traffic_receiver.py) | Lightweight HTTP/UDP traffic sink for destination nodes. | Cross-platform |
-| [`scripts/setup_router.sh`](scripts/setup_router.sh) | Linux pure L3 forwarding and `tc netem` drop/delay setup. | Linux |
+Fault injection on the router: `sudo tc qdisc add dev ens38 root netem loss 20%` (only client 2's link) —
+remove with `sudo tc qdisc del dev ens38 root`.
+
+Setup guides: [`docs/four_laptop_deployment_guide.md`](docs/four_laptop_deployment_guide.md),
+[`docs/vm_network_setup.md`](docs/vm_network_setup.md), [`docs/physical_lab_setup.md`](docs/physical_lab_setup.md).
 
 ---
 
-## Automated Incident Diagnostics (Engine E4)
+## 10. API reference (summary)
 
-Mini-Shark executes four deterministic diagnostic rules against in-flight correlation records and decoded packets:
-1. **Packet Loss (`rule_packet_loss`):** Triggers when the unmatched drop rate exceeds 5%, indicating physical cable faults, interface saturation, or routing blackholes.
-2. **Bufferbloat (`rule_bufferbloat`):** Triggers when transit delay $\Delta T$ exceeds 20 ms with high variance ($> 15$ ms jitter), diagnosing oversaturated router queues.
-3. **Application Freeze (`rule_app_freeze`):** Detects transport connection stalls where packets flow normally but destination application processing halts.
-4. **DNS Tunneling / Data Exfiltration (`rule_dns_exfil`):** Computes Shannon entropy on DNS query names:
-   $$H(X) = -\sum_{i=1}^{n} P(x_i) \log_2 P(x_i)$$
-   Flags query strings where $H(X) > 4.2$ bits as suspected base64/hex-encoded data exfiltration tunnels.
+| Method & path | Purpose |
+|---|---|
+| `GET /health`, `GET /status` | Liveness, hub counters |
+| `POST /captures` · `GET /captures` | Upload & analyse a PCAP · list stored captures |
+| `GET /captures/{id}/inspector`, `/packets`, `/flows`, `/statistics` | Decoded packets, flows, protocol stats |
+| `GET /captures/stream?iface=…` · `GET /captures/stream/stop` | Live capture over SSE (local NIC or `sensor:<id>`) |
+| `GET /interfaces`, `GET /sensors` | Capture sources, connected router sensors |
+| `POST /query`, `GET /query/fields` | Flow query language |
+| `GET /probes`, `GET /hub/stats` | Connected probes, live hub counters |
+| `GET /correlations`, `GET /correlations/stats`, `POST /correlations/reset` | Traced packets, per-client statistics, reset |
+| `GET /alerts`, `POST /alerts/diagnose`, `POST /alerts/clear` | Diagnostic alerts |
+| `WS /ws/live` | Metrics every second + live correlation and alert events |
+| `WS /ws/sensor` | Remote sensor upload (binary `!dI` + raw frame) |
+| TCP `:9000` | Probe telemetry: 16-byte `MSHK` preamble, then 24-byte records |
+
+Full specification: [`docs/api_routes.md`](docs/api_routes.md) · data contracts: [`docs/data_contract.md`](docs/data_contract.md).
 
 ---
 
-## Comprehensive Test Suite
+## 11. Testing
 
-The test suite contains **160+ unit and integration tests** (the E1 capture tests need `dpkt` installed) covering all four engines, binary wire packing, filter AST parsing, and network protocols:
 ```bash
-# Run the complete test suite
-.\.venv\Scripts\pytest.exe -v
-
-# Run with coverage report
-.\.venv\Scripts\pytest.exe --cov=backend tests/
+pytest -q                     # unit + integration tests
+pytest --cov=backend tests/   # with coverage
 ```
-
-Test breakdown:
-* `test_academic_cases.py`: Academic curriculum syllabus verification.
-* `test_api.py`: FastAPI routes and OpenAPI schema validation.
-* `test_batching.py`: 50-pkt / 20ms queue flush and timer behavior.
-* `test_e1_capture.py` & `test_e1_live.py`: DPKT parser, raw socket acquisition, loopback filtering.
-* `test_e2_dissection.py` & `test_e2_fingerprint.py`: Protocol decoders and BLAKE2b invariant verification.
-* `test_e3_correlation.py`, `test_e3_flows.py`, `test_e3_ingestion.py`: Out-of-order matching, 500ms min-heap expiry, TCP protocol preambles.
-* `test_e4_query.py`: Wireshark display filter AST parser and SQLite WAL repository.
-* `test_errors.py` & `test_pipeline.py`: Exception handling and end-to-end pipeline execution.
+160+ tests cover capture parsing, every dissector, fingerprints and wire formats, the correlation hub (matching,
+expiry, retransmissions, heartbeats, router duplicates, slow clients), storage migrations, the filter language,
+diagnostics and the API. The E1 PCAP tests need `dpkt` installed.
 
 ---
 
-## Documentation Index
+## 12. Implementation plan
 
-| Document | Description |
-| :--- | :--- |
-| [`CODEBASE_ARCHITECTURE.md`](CODEBASE_ARCHITECTURE.md) | Comprehensive codebase architecture, file reference, and component map. |
-| [`RESEARCH_AND_ARCHITECTURE.md`](RESEARCH_AND_ARCHITECTURE.md) | Single-laptop research blueprint, DPI specifications, and mathematical foundations. |
-| [`docs/api_routes.md`](docs/api_routes.md) | Complete specification for REST, SSE, WebSocket, and raw TCP `:9000` interfaces. |
-| [`docs/data_contract.md`](docs/data_contract.md) | Engine-to-engine data contracts, binary wire structs, and SQLite schema. |
-| [`docs/system_architecture_diagram.md`](docs/system_architecture_diagram.md) | Detailed Mermaid system architecture and dual-plane network diagrams. |
-| [`docs/four_laptop_deployment_guide.md`](docs/four_laptop_deployment_guide.md) | Exact physical deployment runbook for 4 heterogeneous laptops. |
-| [`docs/physical_lab_setup.md`](docs/physical_lab_setup.md) | Two-stage lab scaling guide: 3-laptop pilot deployment to 8–50 PC networks. |
-| [`docs/laptop2_setup_guide.md`](docs/laptop2_setup_guide.md) | Setup and configuration guide for Client 2 / Destination node. |
-| [`docs/two_probe_deployment.md`](docs/two_probe_deployment.md) | Distributed implementation plan for 2-machine probe validation. |
-| [`docs/vm_network_setup.md`](docs/vm_network_setup.md) | Bridged networking guide for VMware and VirtualBox virtual machines. |
-| [`docs/implementation.md`](docs/implementation.md) | 7-phase implementation roadmap, acceptance criteria, and milestone history. |
-| [`docs/phase4-verification.md`](docs/phase4-verification.md) | Empirical E3 benchmark results and performance verification. |
-| [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) | Team engine ownership, branch naming conventions, and contract change rules. |
-| [`frontend/README.md`](frontend/README.md) | React 19 + Three.js frontend architecture, Zustand store, and 3D canvas guide. |
+| Phase | Scope | Status |
+|---|---|---|
+| 1 | **E1** PCAP/PCAPNG loader, live capture (AF_PACKET, Npcap) | ✅ Done |
+| 2 | **E2** registry-based dissector for L2–L7, error containment | ✅ Done |
+| 3 | **E2** path-invariant BLAKE2b fingerprint, DNS entropy, 24-byte telemetry format | ✅ Done |
+| 4 | **E3** flows; asyncio correlation hub (hash table + min-heap, 500 ms window) | ✅ Done |
+| 5 | **E4** SQLite storage, flow query language, four diagnostic rules | ✅ Done |
+| 6 | API (REST/SSE/WebSocket) and web UI (analyzer, tracing, captures, alerts) | ✅ Done |
+| 7 | Lab deployment: router sensor, ARP spoofing, 3-hop drop localisation | ✅ Done |
+| 8 | Hardening: probe filter language, heartbeat/ICMP separation, retransmission FIFO, router-duplicate & slow-client handling, per-client health, alert de-duplication, clock-skew exclusion, schema v3 | ✅ Done |
+| 9 | Second client on a routed subnet (VMnet2) + 4-VM launcher | ✅ Done |
+| 10 | Clock synchronisation inside the lab (chrony, server as time source) for sub-ms delay accuracy | ⏳ Next |
+| 11 | Auto-start Mini-Shark on server boot (systemd service) | ⏳ Planned |
+| 12 | "Last 60 s" live view (rate, loss, delay chart) and per-client alerts | ⏳ Planned |
+| 13 | Align the optional React UI with the live API (no placeholder fields) | ⏳ Planned |
+
+---
+
+## 13. Repository layout
+
+```
+backend/
+  e1_capture/      engine.py (PCAP/PCAPNG), live.py (AF_PACKET, Scapy/Npcap)
+  e2_dissection/   registry.py, protocols.py (dissectors, invariant fields), engine.py (fingerprint, entropy, telemetry)
+  e3_flows/        engine.py (flows), correlator.py (production hub), correlation.py + ingestion.py (strict reference)
+  e4_query/        storage.py (SQLite), filters.py (query language), diagnostics.py (rules), engine.py
+  api/routes.py    REST / SSE / WebSocket endpoints
+  probe/client.py  probe → hub TCP client (preamble, batching, heartbeats, reconnect)
+  static/index.html  web UI
+  main.py · models.py · interfaces.py · errors.py · pipeline.py
+run_minishark.py · run_probe.py · run_e3_server.py · router_sensor.py · arp_spoof.py
+scripts/           launch_3vm_lab.py, start_server_design_b.sh, start_router_design_b.sh, traffic_receiver.py, traffic_generator.py
+frontend/          optional React + Three.js observatory
+docs/              architecture, data contract, API, deployment guides
+tests/unit/        pytest suite
+```
+
+---
+
+## 14. Known limitations
+- **One-way delay needs synchronised clocks.** Without lab-local NTP the VM clocks differ by tens of ms; records with
+  impossible delays (< 0 or > 5 s) are flagged and excluded from delay statistics, and the UI says so.
+- The probe-side filter supports `and`/`or`/`not` over host, port and protocol terms but not brackets
+  (Scapy applies full BPF on Windows).
+- ARP spoofing is used deliberately in the lab; on a real network it is an attack technique — run it only on
+  networks you own.
+- Captured data can contain sensitive information; protect `mini_shark.db` and exported files.

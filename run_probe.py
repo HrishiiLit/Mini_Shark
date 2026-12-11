@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import platform
+import re
 import socket
 import sys
 import os
@@ -31,56 +32,100 @@ _HTTP_PORTS = (80, 8080, 8000, 8001)
 _PROTO_WORDS = {"tcp", "udp", "icmp", "ping", "dns", "http", "arp", "ip", "ip6"}
 
 
-def _parse_filter(expr: str) -> list[tuple[str, str, str]] | None:
-    """Parse a simple BPF-like filter into AND-ed (kind, direction, value) terms.
+Term = tuple[bool, str, str, str]  # (negated, kind, direction, value)
+
+
+def _parse_filter(expr: str) -> list[list[Term]] | None:
+    """Parse a simple BPF-like filter into OR-ed groups of AND-ed terms.
 
     Supported: protocol words (tcp, udp, icmp, dns, http, arp, ip, ip6),
-    ``[src|dst] host <ip>``, ``[src|dst] port <n>``, a bare IP address and
-    ``and``/``&&``. Returns ``None`` for anything else (or, not, brackets...),
-    meaning "can't evaluate here" — on Windows Scapy already applied the real
-    BPF filter, so the probe then lets the packet through.
+    ``[src|dst] host <ip>``, ``[src|dst] port <n>``, a bare IP address,
+    ``not``/``!`` before a term, ``and``/``&&`` and ``or``/``||`` (``and``
+    binds tighter, as in BPF). Example::
+
+        host 192.168.130.129 and host 192.168.130.128 or host 192.168.140.10 and host 192.168.130.128
+
+    Returns ``None`` for anything else (brackets, ranges...), meaning "can't
+    evaluate here": on Windows Scapy already applied the real BPF filter, so
+    the probe then lets the packet through.
     """
-    tokens = [t for t in expr.lower().replace("&&", " and ").split() if t != "and"]
-    terms: list[tuple[str, str, str]] = []
-    i = 0
-    while i < len(tokens):
-        tok = tokens[i]
-        direction = ""
-        if tok in ("src", "dst"):
-            direction = tok
-            i += 1
+    text = expr.lower().replace("&&", " and ").replace("||", " or ").replace("!", " not ")
+    if "(" in text or ")" in text:
+        return None
+    groups: list[list[Term]] = []
+    for part in re.split(r"\bor\b", text):
+        tokens = [t for t in part.split() if t != "and"]
+        if not tokens:
+            return None
+        terms: list[Term] = []
+        i = 0
+        while i < len(tokens):
+            negated = False
+            while i < len(tokens) and tokens[i] == "not":
+                negated = not negated
+                i += 1
             if i >= len(tokens):
                 return None
             tok = tokens[i]
-        if tok in ("host", "port"):
-            if i + 1 >= len(tokens):
+            direction = ""
+            if tok in ("src", "dst"):
+                direction = tok
+                i += 1
+                if i >= len(tokens):
+                    return None
+                tok = tokens[i]
+            if tok in ("host", "port"):
+                if i + 1 >= len(tokens):
+                    return None
+                value = tokens[i + 1]
+                if tok == "port" and not value.isdigit():
+                    return None
+                terms.append((negated, tok, direction, value))
+                i += 2
+            elif direction:
+                # "src 10.0.0.1" is shorthand for "src host 10.0.0.1"
+                terms.append((negated, "host", direction, tok))
+                i += 1
+            elif tok in _PROTO_WORDS:
+                terms.append((negated, "proto", "", tok))
+                i += 1
+            elif tok.count(".") == 3 or ":" in tok:
+                terms.append((negated, "host", "", tok))
+                i += 1
+            else:
                 return None
-            value = tokens[i + 1]
-            if tok == "port" and not value.isdigit():
-                return None
-            terms.append((tok, direction, value))
-            i += 2
-            continue
-        if direction:
-            # "src 10.0.0.1" is shorthand for "src host 10.0.0.1"
-            terms.append(("host", direction, tok))
-            i += 1
-            continue
-        if tok in _PROTO_WORDS:
-            terms.append(("proto", "", tok))
-            i += 1
-            continue
-        if tok.count(".") == 3 or ":" in tok:
-            terms.append(("host", "", tok))
-            i += 1
-            continue
-        return None
-    return terms
+        groups.append(terms)
+    return groups
 
 
-def _matches_filter(decoded, terms: list[tuple[str, str, str]] | None) -> bool:
-    """Evaluate parsed filter terms against a decoded packet (all must match)."""
-    if not terms:
+def _term_matches(term: Term, names, src_ips, dst_ips, src_ports, dst_ports) -> bool:
+    negated, kind, direction, value = term
+    if kind == "proto":
+        if value in ("icmp", "ping"):
+            ok = "icmp" in names or "icmpv6" in names
+        elif value == "http":
+            ok = "http" in names or bool(
+                "tcp" in names and (src_ports | dst_ports) & set(_HTTP_PORTS)
+            )
+        elif value == "ip":
+            ok = "ipv4" in names
+        elif value == "ip6":
+            ok = "ipv6" in names
+        else:
+            ok = value in names
+    elif kind == "host":
+        pool = src_ips if direction == "src" else dst_ips if direction == "dst" else src_ips | dst_ips
+        ok = value in pool
+    else:  # port
+        port = int(value)
+        pool = src_ports if direction == "src" else dst_ports if direction == "dst" else src_ports | dst_ports
+        ok = port in pool
+    return ok != negated
+
+
+def _matches_filter(decoded, groups: list[list[Term]] | None) -> bool:
+    """True if any OR-group has all of its terms matching the packet."""
+    if not groups:
         return True
     names = {layer.name.lower() for layer in decoded.layers}
     src_ips, dst_ips, src_ports, dst_ports = set(), set(), set(), set()
@@ -91,31 +136,10 @@ def _matches_filter(decoded, terms: list[tuple[str, str, str]] | None) -> bool:
         elif layer.name in ("TCP", "UDP"):
             src_ports.add(layer.fields.get("src_port"))
             dst_ports.add(layer.fields.get("dst_port"))
-
-    for kind, direction, value in terms:
-        if kind == "proto":
-            if value in ("icmp", "ping"):
-                ok = "icmp" in names or "icmpv6" in names
-            elif value == "http":
-                ok = "http" in names or bool(
-                    "tcp" in names and (src_ports | dst_ports) & set(_HTTP_PORTS)
-                )
-            elif value == "ip":
-                ok = "ipv4" in names
-            elif value == "ip6":
-                ok = "ipv6" in names
-            else:
-                ok = value in names
-        elif kind == "host":
-            pool = src_ips if direction == "src" else dst_ips if direction == "dst" else src_ips | dst_ips
-            ok = value in pool
-        else:  # port
-            port = int(value)
-            pool = src_ports if direction == "src" else dst_ports if direction == "dst" else src_ports | dst_ports
-            ok = port in pool
-        if not ok:
-            return False
-    return True
+    return any(
+        all(_term_matches(t, names, src_ips, dst_ips, src_ports, dst_ports) for t in group)
+        for group in groups
+    )
 
 
 class _CopyDeduplicator:

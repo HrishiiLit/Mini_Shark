@@ -24,6 +24,9 @@ from .diagnostics import run_diagnostics
 from .filters import compile_filter
 from .storage import CaptureStore
 
+# Store at most one alert per category per minute.
+ALERT_COOLDOWN_NS = 60 * 1_000_000_000
+
 
 class QueryEngine(EngineE4):
     """Default E4 implementation backed by SQLite."""
@@ -119,8 +122,20 @@ class QueryEngine(EngineE4):
         """Run diagnostic rules and optionally persist the resulting alerts."""
         alerts = run_diagnostics(records, decoded_packets)
         if persist and alerts:
-            self._repo.store_alerts(alerts)
+            fresh = [a for a in alerts if not self._recently_alerted(a)]
+            if fresh:
+                self._repo.store_alerts(fresh)
+            alerts = fresh
         return alerts
+
+    def _recently_alerted(self, alert: DiagnosticAlert) -> bool:
+        """True if the same category was already stored within ALERT_COOLDOWN_NS.
+
+        Diagnostics run every 50 correlation records, so without this one
+        ongoing problem would be stored again every few seconds.
+        """
+        latest = self._repo.fetch_alerts(category=alert.category, limit=1)
+        return bool(latest) and alert.detected_at_ns - latest[0].detected_at_ns < ALERT_COOLDOWN_NS
 
     def close(self) -> None:
         self._repo.close()

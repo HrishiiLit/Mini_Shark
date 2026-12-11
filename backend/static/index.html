@@ -250,6 +250,12 @@ tr.retrans td { color: var(--bad); }
 .pt-title { font-weight: 600; color: var(--text); white-space: nowrap; }
 .pt-sub { color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-family: var(--font-mono); font-size: 11px; }
 .pt-range { margin-left: auto; flex-shrink: 0; color: var(--text-muted); font-family: var(--font-mono); font-size: 10.5px; padding-left: 8px; }
+.tree-node > details > summary { flex-wrap: wrap; row-gap: 5px; }
+.tree-node > details > summary .pt-sub { flex: 1 1 0; }
+.pt-keys { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px 6px; padding: 1px 0 2px 19px; font-family: var(--font-mono); font-size: 11px; }
+.tree-node > details[open] > summary .pt-keys { display: none; }
+.pt-fact { display: inline-flex; align-items: baseline; gap: 5px; padding: 1px 7px; border-radius: 4px; background: var(--panel-2); border: 1px solid var(--border-light); color: var(--text); font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pt-fact-k { color: var(--text-muted); font-weight: 500; font-family: var(--font-sans); font-size: 10.5px; }
 .pt-count { flex-shrink: 0; font-size: 10.5px; color: var(--text-muted); border: 1px solid var(--border-light); border-radius: 9px; padding: 0 7px; background: var(--panel-2); }
 .tree-node > details:not([open]) > summary:hover .pt-count { border-color: var(--lc); color: var(--lc); }
 .tree-node > details > summary { padding-top: 6px; padding-bottom: 6px; }
@@ -653,6 +659,7 @@ table.data th.num { text-align: right; }
         <div class="card-actions">
           <span class="badge badge-neutral" id="wsBadge">Live feed: connecting…</span>
           <button class="btn btn-sm" onclick="refreshTracing()" title="Reload stats now"><svg class="icon"><use href="#i-refresh"/></svg> Refresh</button>
+          <button class="btn btn-sm btn-danger" onclick="resetTracingStats()" title="Delete stored correlation records and start counting from zero"><svg class="icon"><use href="#i-trash"/></svg> Reset statistics</button>
         </div>
       </div>
       <div class="card-body">
@@ -696,10 +703,25 @@ table.data th.num { text-align: right; }
       <div class="kpi good"><div class="kpi-label">Matched</div><div class="kpi-value" id="kMatched">0</div><div class="kpi-note">seen at both ends</div></div>
       <div class="kpi bad"><div class="kpi-label">Lost</div><div class="kpi-value" id="kLost">0</div><div class="kpi-note">not seen at server</div></div>
       <div class="kpi" id="kLossCard"><div class="kpi-label">Loss rate</div><div class="kpi-value" id="kLoss">0%</div><div class="kpi-note">lost ÷ total</div></div>
-      <div class="kpi"><div class="kpi-label">Avg delay</div><div class="kpi-value" id="kAvg">0 ms</div><div class="kpi-note">one-way ΔT</div></div>
-      <div class="kpi"><div class="kpi-label">Max delay</div><div class="kpi-value" id="kMax">0 ms</div><div class="kpi-note">worst ΔT</div></div>
+      <div class="kpi"><div class="kpi-label">Avg delay</div><div class="kpi-value" id="kAvg">0 ms</div><div class="kpi-note" id="kAvgNote">one-way ΔT</div></div>
+      <div class="kpi"><div class="kpi-label">Max delay</div><div class="kpi-value" id="kMax">0 ms</div><div class="kpi-note" id="kMaxNote">worst ΔT</div></div>
       <div class="kpi"><div class="kpi-label">Server-only</div><div class="kpi-value" id="kP2">0</div><div class="kpi-note">no client report</div></div>
       <div class="kpi"><div class="kpi-label">In flight</div><div class="kpi-value" id="kInflight">0</div><div class="kpi-note">waiting ≤ <span id="kTimeout">500</span> ms</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title"><svg class="icon"><use href="#i-laptop"/></svg> Per-client path health</div>
+          <div class="card-sub">Every client's packets to the server, measured client → router → server. Link 1 = client → router, Link 2 = router → server.</div>
+        </div>
+      </div>
+      <div class="card-body flush table-wrap">
+        <table class="data">
+          <thead><tr><th>Client</th><th>Status</th><th class="num">Matched</th><th class="num">Lost</th><th class="num">Loss</th><th class="num">Link 1 drops</th><th class="num">Link 2 drops</th><th class="num">Avg delay</th><th class="num">Max delay</th><th class="num">Seen by router</th></tr></thead>
+          <tbody id="clientsBody"><tr class="empty-row"><td colspan="10">No client traffic traced yet</td></tr></tbody>
+        </table>
+      </div>
     </div>
 
     <div class="grid grid-2">
@@ -723,7 +745,7 @@ table.data th.num { text-align: right; }
         </div>
         <div class="card-body flush table-wrap">
           <table class="data">
-            <thead><tr><th>Time</th><th>Fingerprint</th><th>Proto</th><th>Client probe</th><th>State</th><th class="num">Delay</th><th>Router</th><th>Drop link</th></tr></thead>
+            <thead><tr><th>Time</th><th>Fingerprint</th><th>Proto</th><th>Client</th><th>State</th><th class="num">Delay</th><th>Router</th><th>Drop link</th></tr></thead>
             <tbody id="corrBody"><tr class="empty-row"><td colspan="8">Waiting for correlation records…</td></tr></tbody>
           </table>
         </div>
@@ -824,13 +846,14 @@ table.data th.num { text-align: right; }
             <option value="DNS_EXFIL_SUSPECTED">DNS exfiltration</option>
           </select>
           <button class="btn btn-sm" onclick="runLiveDiagnostics()"><svg class="icon"><use href="#i-activity"/></svg> Diagnose live traffic</button>
+          <button class="btn btn-sm btn-danger" onclick="clearAllAlerts()" title="Delete all stored alerts"><svg class="icon"><use href="#i-trash"/></svg> Clear alerts</button>
           <button class="btn btn-sm" onclick="loadAlerts()"><svg class="icon"><use href="#i-refresh"/></svg> Refresh</button>
         </div>
       </div>
       <div class="card-body flush table-wrap" style="max-height:none">
         <table class="data">
-          <thead><tr><th>Severity</th><th>Category</th><th>Confidence</th><th>Detected</th><th>Metrics</th><th>Recommended action</th></tr></thead>
-          <tbody id="alertsBody"><tr class="empty-row"><td colspan="6">Loading…</td></tr></tbody>
+          <thead><tr><th style="width:110px">Severity</th><th style="width:200px">Alert</th><th>What was measured</th><th style="width:110px">Confidence</th><th style="width:130px">Detected</th></tr></thead>
+          <tbody id="alertsBody"><tr class="empty-row"><td colspan="5">Loading…</td></tr></tbody>
         </table>
       </div>
     </div>
@@ -1321,6 +1344,25 @@ table.data th.num { text-align: right; }
     [/^Dynamic Host/, 'dhcp', 'DHCP'],
     [/^(Data|TCP payload|UDP payload|TCP\/UDP payload|Raw Data)/, 'data', 'DATA'],
   ];
+  // [field label as written in the tree, short label shown in the key-facts row]
+  const KEY_FACTS = {
+    frame: [['Frame Length', 'Length'], ['Arrival Time', 'Time'], ['Protocols in frame', 'Protocols'], ['Flow Fingerprint', 'Fingerprint']],
+    eth:   [['Source', 'Src MAC'], ['Destination', 'Dst MAC'], ['Type', 'Type']],
+    vlan:  [['vlan_id', 'VLAN'], ['priority', 'Priority']],
+    ip:    [['Source Address', 'Src'], ['Destination Address', 'Dst'], ['Time to Live', 'TTL'], ['Hop Limit', 'Hop limit'],
+            ['Protocol', 'Proto'], ['Next Header', 'Next header'], ['Identification', 'ID'], ['Total Length', 'Len'], ['Flags', 'Flags']],
+    tcp:   [['Source Port', 'Src port'], ['Destination Port', 'Dst port'], ['Flags', 'Flags'],
+            ['Sequence Number (raw)', 'Seq'], ['Acknowledgment Number (raw)', 'Ack'], ['Window', 'Win']],
+    udp:   [['Source Port', 'Src port'], ['Destination Port', 'Dst port'], ['Length', 'Len']],
+    icmp:  [['Type', 'Type'], ['Code', 'Code'], ['Identifier', 'ID'], ['Sequence Number', 'Seq']],
+    arp:   [['Opcode', 'Op'], ['Sender IP address', 'Sender IP'], ['Sender MAC address', 'Sender MAC'], ['Target IP address', 'Target IP']],
+    dns:   [['Query', 'Query'], ['Flags', 'Flags'], ['Transaction ID', 'Tx ID'], ['Shannon Entropy', 'Entropy']],
+    http:  [['Request/Status', 'Line'], ['host', 'Host'], ['user-agent', 'User-Agent'], ['content-type', 'Type'], ['content-length', 'Length']],
+    tls:   [['Content Type', 'Content'], ['Version', 'Version'], ['Handshake Message', 'Handshake']],
+    dhcp:  [['Message Type', 'Message'], ['Client MAC', 'Client MAC'], ['Your (client) IP', 'Assigned IP'], ['Transaction ID', 'XID']],
+    data:  [['Payload Length', 'Length'], ['Data', 'Data']],
+  };
+
   // Layers start collapsed (dropdowns); the ones the user opens stay open
   // while moving between packets, like Wireshark.
   const expandedLayers = new Set();
@@ -1379,6 +1421,22 @@ table.data th.num { text-align: right; }
       const key = kind[2];
       const count = details.querySelectorAll('.tree-children > .tree-field').length;
       if (count) summary.insertAdjacentHTML('beforeend', `<span class="pt-count">${count} field${count === 1 ? '' : 's'}</span>`);
+
+      // Key facts: the most important fields of this layer, visible while collapsed
+      const values = {};
+      details.querySelectorAll('.tree-children > .tree-field').forEach(f => {
+        const raw = f.textContent;
+        if (/^\s*(?:[01.]{4}\s?){1,4}\s*=/.test(raw) && /^\s{2,}/.test(raw)) return;   // skip individual flag bits
+        const text = raw.trim().replace(/^(?:[01.]{4}\s?){1,4}\s*=\s*/, '');
+        const i = text.indexOf(': ');
+        if (i > 0 && !(text.slice(0, i) in values)) values[text.slice(0, i)] = text.slice(i + 2);
+      });
+      const facts = (KEY_FACTS[kind[1]] || []).filter(([label]) => values[label] != null && values[label] !== '');
+      if (facts.length) {
+        summary.insertAdjacentHTML('beforeend', '<span class="pt-keys">' + facts.map(([label, short]) =>
+          `<span class="pt-fact"><span class="pt-fact-k">${escapeHtml(short)}</span>${escapeHtml(values[label])}</span>`
+        ).join('') + '</span>');
+      }
       details.open = expandedLayers.has(key);
       details.addEventListener('toggle', () => {
         if (details.open) expandedLayers.add(key); else expandedLayers.delete(key);
@@ -2803,9 +2861,9 @@ table.data th.num { text-align: right; }
         <td class="mono">${fmtTime(r.time_ns)}</td>
         <td class="mono">${escapeHtml(r.fingerprint)}</td>
         <td>${escapeHtml(r.proto || 'TCP')}</td>
-        <td class="mono">${r.probe != null ? (r.probe === 10 ? 'Router (10)' : 'Probe ' + r.probe) : '—'}</td>
+        <td class="mono">${escapeHtml(clientLabel(r.probe))}</td>
         <td>${stateBadge(r.state)}</td>
-        <td class="num mono">${r.delay_ms != null ? Number(r.delay_ms).toFixed(3) + ' ms' : '—'}</td>
+        <td class="num mono">${r.delay_ms == null ? '—' : (r.flags & 1) ? '<span class="badge badge-warn" title="Delay ' + Number(r.delay_ms).toFixed(1) + ' ms is impossible: the probes\' clocks disagree">clock skew</span>' : Number(r.delay_ms).toFixed(3) + ' ms'}</td>
         <td>${r.router ? '<span class="badge badge-info">seen</span>' : '<span class="muted">—</span>'}</td>
         <td>${r.drop_link ? `<span class="badge badge-bad">${r.drop_link === 'link_1' ? 'Link 1 (client→router)' : 'Link 2 (router→server)'}</span>` : '<span class="muted">—</span>'}</td>
       </tr>`).join('') : `<tr class="empty-row"><td colspan="8">${corrFeed.length ? 'No records match this state.' : 'Waiting for correlation records… start probes to see traffic here.'}</td></tr>`;
@@ -2827,7 +2885,7 @@ table.data th.num { text-align: right; }
         pushCorr({
           time_ns: r.created_at_ns, fingerprint: r.fingerprint, proto: r.proto,
           probe: r.client_probe_id, state: r.match_state, delay_ms: r.delay_ms,
-          router: r.router_observed, drop_link: r.drop_link,
+          router: r.router_observed, drop_link: r.drop_link, flags: r.flags,
         }, true);
       }
       renderCorrFeed();
@@ -2841,13 +2899,25 @@ table.data th.num { text-align: right; }
     const loss = (stats.loss_rate || 0) * 100;
     $('kLoss').textContent = loss.toFixed(2) + '%';
     $('kLossCard').className = 'kpi ' + (loss > 5 ? 'bad' : loss > 1 ? 'warn' : 'good');
-    $('kAvg').textContent = (stats.avg_delay_ms || 0).toFixed(2) + ' ms';
-    $('kMax').textContent = (stats.max_delay_ms || 0).toFixed(2) + ' ms';
+    // Delay is only meaningful when the probes' clocks agree; records whose
+    // delay is negative or > 5 s are clock-skew suspects and are excluded.
+    const skewed = stats.clock_skew_records || 0;
+    const samples = stats.delay_samples ?? (stats.matched || 0);
+    const noDelay = samples === 0 && skewed > 0;
+    $('kAvg').textContent = noDelay ? '—' : (stats.avg_delay_ms || 0).toFixed(2) + ' ms';
+    $('kMax').textContent = noDelay ? '—' : (stats.max_delay_ms || 0).toFixed(2) + ' ms';
+    const delayNote = skewed
+      ? `${fmtNum(skewed)} excluded: VM clocks out of sync`
+      : 'one-way ΔT';
+    $('kAvgNote').textContent = delayNote;
+    $('kAvgNote').style.color = skewed > samples ? 'var(--warn)' : '';
+    $('kMaxNote').textContent = skewed ? 'clock-skewed records excluded' : 'worst ΔT';
     $('kP2').textContent = fmtNum(stats.probe2_only);
     if (stats.link_1_drops != null) $('link1Drops').textContent = `${fmtNum(stats.link_1_drops)} drops`;
     if (stats.link_2_drops != null) $('link2Drops').textContent = `${fmtNum(stats.link_2_drops)} drops`;
     $('link1Drops').style.color = stats.link_1_drops ? 'var(--bad)' : '';
     $('link2Drops').style.color = stats.link_2_drops ? 'var(--bad)' : '';
+    if (stats.by_client) renderClientHealth(stats.by_client);
   }
 
   function setNode(prefix, online, meta) {
@@ -2856,12 +2926,58 @@ table.data th.num { text-align: right; }
     $(`node${prefix}`).classList.toggle('online', online);
   }
 
+  // probe id -> last known IP, kept even after a probe disconnects
+  const clientIps = {};
+  let onlineClients = new Set();
+  function clientLabel(probe) {
+    if (probe == null) return '—';
+    if (probe === 10) return 'Router (#10)';
+    if (probe === 2) return 'Server (#2)';
+    return clientIps[probe] ? `${clientIps[probe]} (#${probe})` : `Probe #${probe}`;
+  }
+
+  const allSkewed = r => (r.clock_skew_records || 0) > 0 && (r.clock_skew_records || 0) >= (r.matched || 0);
+
+  function renderClientHealth(rows) {
+    const body = $('clientsBody');
+    if (!rows || !rows.length) {
+      body.innerHTML = '<tr class="empty-row"><td colspan="10">No client traffic traced yet · start the probes and send traffic from a client</td></tr>';
+      return;
+    }
+    body.innerHTML = rows.filter(r => r.probe_id !== 10).map(r => {
+      const online = onlineClients.has(r.probe_id);
+      const loss = (r.loss_rate || 0) * 100;
+      const lossCls = loss > 5 ? 'badge-bad' : loss > 1 ? 'badge-warn' : 'badge-ok';
+      const seen = r.matched + r.lost + r.late;
+      return `<tr>
+        <td><b class="mono">${escapeHtml(clientIps[r.probe_id] || 'unknown IP')}</b> <span class="muted mono">#${r.probe_id}</span></td>
+        <td>${online ? '<span class="badge badge-ok">online</span>' : '<span class="badge badge-neutral">offline</span>'}</td>
+        <td class="num">${fmtNum(r.matched)}</td>
+        <td class="num" style="${r.lost ? 'color:var(--bad);font-weight:600' : ''}">${fmtNum(r.lost)}</td>
+        <td class="num"><span class="badge ${lossCls}">${loss.toFixed(2)}%</span></td>
+        <td class="num">${fmtNum(r.link_1_drops)}</td>
+        <td class="num">${fmtNum(r.link_2_drops)}</td>
+        <td class="num mono" title="${r.clock_skew_records ? fmtNum(r.clock_skew_records) + ' clock-skewed records excluded' : ''}">${allSkewed(r) ? '<span class="muted">clocks out of sync</span>' : Number(r.avg_delay_ms || 0).toFixed(2) + ' ms'}</td>
+        <td class="num mono">${allSkewed(r) ? '—' : Number(r.max_delay_ms || 0).toFixed(2) + ' ms'}</td>
+        <td class="num">${seen ? Math.round((r.via_router / seen) * 100) : 0}%</td>
+      </tr>`;
+    }).join('');
+  }
+
   function renderProbes(p) {
     if (!p) return;
     lastProbes = p;
     const list = p.active_clients || [];
     const clients = list.filter(c => (c.role || (c.probe_id === 2 ? 'server' : c.probe_id === 10 ? 'router' : 'client')) === 'client');
-    setNode('Client', clients.length > 0, clients.length ? clients.map(c => `#${c.probe_id} ${c.ip}`).join(', ') : 'offline');
+    for (const [id, ip] of Object.entries(p.known_probes || {})) clientIps[Number(id)] = ip;
+    for (const c of list) clientIps[c.probe_id] = c.ip;
+    onlineClients = new Set(clients.map(c => c.probe_id));
+    setNode('Client', clients.length > 0, clients.length ? clients.map(c => `#${c.probe_id} ${c.ip}`).join('  ·  ') : 'offline');
+    $('metaClient').style.whiteSpace = 'normal';
+    $('metaClient').innerHTML = clients.length
+      ? clients.map(c => `<div><span class="dot ok"></span> ${escapeHtml(c.ip)} <span class="muted">#${c.probe_id}</span></div>`).join('')
+      : 'offline';
+    $('nodeClient').querySelector('.node-role').textContent = clients.length > 1 ? `${clients.length} ingress probes` : 'Ingress probe (1, 11+)';
     setNode('Router', !!p.router_connected, p.router_connected ? `#10 ${p.router_ip}` : 'offline');
     setNode('Server', !!p.probe2_connected, p.probe2_connected ? `#2 ${p.probe2_ip}` : 'offline');
     $('probeHint').classList.toggle('hidden', (p.total_connected || 0) > 0);
@@ -2899,8 +3015,8 @@ table.data th.num { text-align: right; }
       const [stats, probes, hub] = await Promise.all([
         api('/correlations/stats'), api('/probes'), api('/hub/stats').catch(() => null),
       ]);
-      renderStats(stats);
       renderProbes(probes);
+      renderStats(stats);
       if (hub) {
         $('kInflight').textContent = fmtNum(hub.in_flight);
         $('kTimeout').textContent = hub.timeout_ms;
@@ -2910,6 +3026,20 @@ table.data th.num { text-align: right; }
     if (!corrFeed.length) loadCorrHistory();
   };
   setInterval(() => { if (currentView === 'tracing') refreshTracing(); }, 3000);
+
+  window.resetTracingStats = async function() {
+    const alsoAlerts = false;
+    if (!confirm('Delete all stored correlation records and start the tracing statistics from zero?\n\n(Captures and alerts are kept. Probes keep running.)')) return;
+    try {
+      const res = await api(`/correlations/reset?include_alerts=${alsoAlerts}`, { method: 'POST' });
+      corrFeed.length = 0;
+      renderCorrFeed();
+      await refreshTracing();
+      notify(`Statistics reset · ${fmtNum(res.correlations_deleted)} old records removed.`, 'ok');
+    } catch (err) {
+      notify(`Reset failed: ${err.message}`, 'bad');
+    }
+  };
 
   window.runLiveDiagnostics = async function() {
     try {
@@ -2941,12 +3071,12 @@ table.data th.num { text-align: right; }
       let msg;
       try { msg = JSON.parse(data); } catch (e) { return; }
       if (msg.type === 'metrics') {
-        if (currentView === 'tracing') { renderStats(msg.stats); renderProbes(msg.probes); }
+        if (currentView === 'tracing') { renderProbes(msg.probes); renderStats(msg.stats); }
       } else if (msg.type === 'correlation') {
         pushCorr({
           time_ns: Date.now() * 1e6, fingerprint: msg.fingerprint, proto: msg.proto,
           probe: msg.probe_id, state: msg.match_state, delay_ms: msg.delay_ms,
-          router: msg.router_observed, drop_link: msg.drop_link,
+          router: msg.router_observed, drop_link: msg.drop_link, flags: msg.flags,
         });
         if (currentView === 'tracing' && !corrPaused) scheduleFeedRender();
       } else if (msg.type === 'alert') {
@@ -3084,20 +3214,81 @@ table.data th.num { text-align: right; }
       $('alertsBody').innerHTML = `<tr class="empty-row"><td colspan="6">Could not load alerts: ${escapeHtml(err.message)}</td></tr>`;
       return;
     }
-    const alerts = data.alerts || [];
-    $('alertsBody').innerHTML = alerts.length ? alerts.map(a => {
+    const groups = groupAlerts(data.alerts || []);
+    $('alertsBody').innerHTML = groups.length ? groups.map(g => {
+      const a = g.worst;
       const sevCls = a.severity === 'critical' ? 'badge-bad' : a.severity === 'warning' ? 'badge-warn' : 'badge-info';
-      const metrics = Object.entries(a.metrics || {}).map(([k, v]) => `<div><span class="muted">${escapeHtml(k)}</span> ${escapeHtml(typeof v === 'number' ? +v.toFixed(4) : v)}</div>`).join('');
+      const last = new Date(g.last / 1e6), first = new Date(g.first / 1e6);
+      const when = g.count > 1
+        ? `${last.toLocaleDateString()}<br><span class="muted">${first.toLocaleTimeString()} – ${last.toLocaleTimeString()}</span>`
+        : `${last.toLocaleDateString()}<br><span class="muted">${last.toLocaleTimeString()}</span>`;
+      const repeat = g.count > 1
+        ? `<div class="muted" style="font-size:11.5px;margin-top:3px">Repeated ${g.count}× · worst shown</div>` : '';
       return `<tr>
         <td><span class="badge ${sevCls}">${escapeHtml(a.severity)}</span></td>
-        <td><b>${escapeHtml(CATEGORY_LABEL[a.category] || a.category)}</b></td>
-        <td>${escapeHtml(a.confidence)}</td>
-        <td class="mono" style="white-space:nowrap">${a.detected_at_ns ? new Date(a.detected_at_ns / 1e6).toLocaleString() : '—'}</td>
-        <td class="mono" style="font-size:11.5px">${metrics || '—'}</td>
-        <td style="max-width:420px">${escapeHtml(a.recommended_action)}</td>
+        <td><b>${escapeHtml(CATEGORY_LABEL[a.category] || a.category)}</b>${g.count > 1 ? ` <span class="badge badge-neutral">×${g.count}</span>` : ''}</td>
+        <td>${alertSummary(a)}${repeat}</td>
+        <td><span class="badge badge-neutral">${escapeHtml(a.confidence)}</span></td>
+        <td class="mono" style="white-space:nowrap">${when}</td>
       </tr>`;
-    }).join('') : '<tr class="empty-row"><td colspan="6">No alerts · everything looks healthy.</td></tr>';
+    }).join('') : '<tr class="empty-row"><td colspan="5">No alerts · everything looks healthy.</td></tr>';
   };
+
+  // Merge repeats of the same alert type that fire within a minute of each
+  // other into one row; keep the most severe measurement of the run.
+  function groupAlerts(alerts) {
+    const severity = a => (a.metrics && (a.metrics.loss_rate ?? a.metrics.avg_delay_ms ?? a.metrics.delay_slope_ms_per_pkt ?? a.metrics.max_entropy)) || 0;
+    const out = [];
+    for (const a of alerts) {   // newest first
+      const t = a.detected_at_ns || 0;
+      const g = out.find(x => x.category === a.category && x.first - t <= 60e9);
+      if (g) {
+        g.count++; g.first = Math.min(g.first, t);
+        if (severity(a) > severity(g.worst)) g.worst = a;
+      } else {
+        out.push({ category: a.category, count: 1, first: t, last: t, worst: a });
+      }
+    }
+    return out;
+  }
+
+  window.clearAllAlerts = async function() {
+    if (!confirm('Delete all stored alerts?\n\n(Captures and tracing statistics are kept.)')) return;
+    try {
+      const res = await api('/alerts/clear', { method: 'POST' });
+      resetAlertCount();
+      await loadAlerts();
+      notify(`${fmtNum(res.alerts_deleted)} alerts removed.`, 'ok');
+    } catch (err) {
+      notify(`Could not clear alerts: ${err.message}`, 'bad');
+    }
+  };
+
+  // One clear sentence per alert, built only from the alert's measured metrics.
+  function alertSummary(a) {
+    const m = a.metrics || {};
+    const n = v => fmtNum(Math.round(Number(v) || 0));
+    const ms = v => `${Number(v || 0).toFixed(1)} ms`;
+    const parts = [];
+    if (a.category === 'PACKET_LOSS') {
+      parts.push(`<b>${n(m.unmatched_count)}</b> of ${n(m.total_count)} packets lost (<b>${((m.loss_rate || 0) * 100).toFixed(1)}%</b>)`);
+      if (m.link_1_drops != null) parts.push(`Link 1 (client → router): ${n(m.link_1_drops)}`);
+      if (m.link_2_drops != null) parts.push(`Link 2 (router → server): ${n(m.link_2_drops)}`);
+      if (m.worst_client_probe != null) parts.push(`most from ${escapeHtml(clientLabel(Number(m.worst_client_probe)))}`);
+    } else if (a.category === 'BUFFERBLOAT') {
+      parts.push(`Delay rising by <b>${Number(m.delay_slope_ms_per_pkt || 0).toFixed(2)} ms</b> per packet`);
+      parts.push(`average ${ms(m.avg_delay_ms)}, range ${ms(m.min_delay_ms)} – ${ms(m.max_delay_ms)}`);
+    } else if (a.category === 'APP_FREEZE') {
+      parts.push(`Average one-way delay <b>${ms(m.avg_delay_ms)}</b> (max ${ms(m.max_delay_ms)})`);
+      parts.push(`${n(m.sample_count)} packets measured`);
+    } else if (a.category === 'DNS_EXFIL_SUSPECTED') {
+      parts.push(`<b>${n(m.suspect_count)}</b> DNS name(s) with entropy up to <b>${Number(m.max_entropy || 0).toFixed(2)} bits</b>`);
+      parts.push(`threshold ${Number(m.threshold || 4.2).toFixed(1)} bits`);
+    } else {
+      return Object.entries(m).map(([k, v]) => `${escapeHtml(k)} ${escapeHtml(v)}`).join(' · ') || '—';
+    }
+    return parts.join(' <span class="muted">·</span> ');
+  }
 
   updateStatusBar();
 })();

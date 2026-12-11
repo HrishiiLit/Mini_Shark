@@ -51,12 +51,29 @@ def rule_packet_loss(records: Sequence[CorrelationRecord]) -> DiagnosticAlert | 
             "If wireless: check signal strength and channel congestion."
         ),
         evidence_refs=fps,
-        metrics={
-            "loss_rate": round(loss_rate, 4),
-            "unmatched_count": float(len(unmatched)),
-            "total_count": float(len(records)),
-        },
+        metrics=_loss_metrics(records, unmatched, loss_rate),
     )
+
+
+def _loss_metrics(records, unmatched, loss_rate) -> dict[str, float]:
+    """Loss rate plus where (link) and for whom (client probe) packets were lost."""
+    metrics: dict[str, float] = {
+        "loss_rate": round(loss_rate, 4),
+        "unmatched_count": float(len(unmatched)),
+        "total_count": float(len(records)),
+        "link_1_drops": float(sum(1 for r in unmatched if getattr(r, "drop_link", None) == "link_1")),
+        "link_2_drops": float(sum(1 for r in unmatched if getattr(r, "drop_link", None) == "link_2")),
+    }
+    per_client: dict[int, int] = {}
+    for r in unmatched:
+        cid = getattr(r, "client_probe_id", None)
+        if cid is not None:
+            per_client[cid] = per_client.get(cid, 0) + 1
+    if per_client:
+        worst = max(per_client, key=per_client.get)
+        metrics["worst_client_probe"] = float(worst)
+        metrics["worst_client_lost"] = float(per_client[worst])
+    return metrics
 
 
 def rule_bufferbloat(records: Sequence[CorrelationRecord]) -> DiagnosticAlert | None:
@@ -64,7 +81,7 @@ def rule_bufferbloat(records: Sequence[CorrelationRecord]) -> DiagnosticAlert | 
     delays = [
         r.delay_ns / 1_000_000  # convert to ms
         for r in records
-        if r.delay_ns is not None and r.match_state == "matched"
+        if r.delay_ns is not None and r.match_state == "matched" and not r.flags & 1
     ]
     if len(delays) < MIN_RECORDS:
         return None
@@ -107,7 +124,7 @@ def rule_app_freeze(records: Sequence[CorrelationRecord]) -> DiagnosticAlert | N
     delays = [
         r.delay_ns / 1_000_000
         for r in records
-        if r.delay_ns is not None and r.match_state == "matched"
+        if r.delay_ns is not None and r.match_state == "matched" and not r.flags & 1
     ]
     if len(delays) < MIN_RECORDS:
         return None

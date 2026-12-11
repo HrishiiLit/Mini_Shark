@@ -1245,6 +1245,26 @@ def correlation_stats() -> dict[str, Any]:
     return get_engine().correlation_stats()
 
 
+@router.post("/correlations/reset")
+def reset_correlations(
+    include_alerts: bool = Query(default=False, description="Also delete diagnostic alerts"),
+) -> dict[str, Any]:
+    """Start the tracing statistics from zero (stored records and hub counters).
+
+    Packets still in flight are kept and will be reported normally.
+    """
+    flush_pending_correlations()
+    _pending_batch.clear()
+    try:
+        result = get_engine().repo.clear_correlations(include_alerts=include_alerts)
+    except StorageError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    hub = get_hub()
+    for key in hub.stats:
+        hub.stats[key] = 0
+    return {"status": "reset", **result}
+
+
 @router.post("/correlations/ingest")
 def ingest_telemetry(hex_record: str = Query(
         description="24-byte telemetry record as hex string")) -> dict[str, Any]:
@@ -1280,6 +1300,16 @@ def list_alerts(
     """List stored diagnostic alerts."""
     alerts = get_engine().alerts(category=category, limit=limit, offset=offset)
     return {"count": len(alerts), "alerts": [_alert_dict(a) for a in alerts]}
+
+
+@router.post("/alerts/clear")
+def clear_alerts() -> dict[str, Any]:
+    """Delete all stored diagnostic alerts (correlation records are kept)."""
+    try:
+        deleted = get_engine().repo.clear_alerts()
+    except StorageError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    return {"status": "cleared", "alerts_deleted": deleted}
 
 
 @router.post("/alerts/diagnose")

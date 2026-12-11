@@ -168,6 +168,16 @@ def test_correlation_roundtrip_keeps_multi_hop_fields():
     assert (back.drop_link, back.client_probe_id) == ("link_2", 11)
     stats = store.correlation_stats()
     assert stats["link_2_drops"] == 1 and stats["link_1_drops"] == 0
+    store.store_correlations([
+        CorrelationRecord(fingerprint=7, probe1_observed=True, probe2_observed=True,
+                          t1_ns=1, t2_ns=2_000_001, delay_ns=2_000_000,
+                          match_state="matched", client_probe_id=12, router_observed=True),
+    ])
+    by = {c["probe_id"]: c for c in store.correlation_stats()["by_client"]}
+    assert by[11]["lost"] == 1 and by[11]["link_2_drops"] == 1 and by[11]["loss_rate"] == 1.0
+    assert by[12]["matched"] == 1 and by[12]["avg_delay_ms"] == 2.0 and by[12]["via_router"] == 1
+    assert store.clear_correlations() == {"correlations_deleted": 2, "alerts_deleted": 0}
+    assert store.correlation_stats()["total_records"] == 0
 
 
 def test_v2_database_is_migrated_to_v3(tmp_path):
@@ -210,6 +220,42 @@ def test_bufferbloat_needs_chronological_order():
     assert rule_bufferbloat(list(reversed(rising))) is None
 
 
+def test_loss_alert_names_link_and_client_and_is_not_repeated():
+    from backend.e4_query.engine import QueryEngine
+
+    recs = [CorrelationRecord(fingerprint=i, probe1_observed=True, probe2_observed=True,
+                              delay_ns=1_000_000, match_state="matched", client_probe_id=11)
+            for i in range(18)]
+    recs += [CorrelationRecord(fingerprint=100 + i, probe1_observed=True, probe2_observed=False,
+                               match_state="unmatched", client_probe_id=12,
+                               drop_link="link_1" if i < 2 else "link_2")
+             for i in range(3)]
+    engine = QueryEngine(":memory:")
+    first = engine.diagnose(recs)
+    loss = next(a for a in first if a.category == "PACKET_LOSS")
+    assert loss.metrics["link_1_drops"] == 2 and loss.metrics["link_2_drops"] == 1
+    assert loss.metrics["worst_client_probe"] == 12
+    assert engine.diagnose(recs) == []          # same problem again within a minute
+    assert len(engine.alerts()) == 1
+    assert engine.repo.clear_alerts() == 1 and engine.alerts() == []
+
+
+def test_clock_skewed_records_do_not_distort_delay_stats():
+    store = CaptureStore(":memory:")
+    store.store_correlations([
+        CorrelationRecord(fingerprint=1, probe1_observed=True, probe2_observed=True,
+                          delay_ns=2_000_000, match_state="matched", client_probe_id=11),
+        CorrelationRecord(fingerprint=2, probe1_observed=True, probe2_observed=True,
+                          delay_ns=-23_000_000, flags=1, match_state="matched", client_probe_id=11),
+        CorrelationRecord(fingerprint=3, probe1_observed=True, probe2_observed=True,
+                          delay_ns=31_000_000_000, flags=1, match_state="matched", client_probe_id=11),
+    ])
+    stats = store.correlation_stats()
+    assert stats["avg_delay_ms"] == 2.0 and stats["max_delay_ms"] == 2.0
+    assert stats["clock_skew_records"] == 2 and stats["delay_samples"] == 1
+    assert stats["by_client"][0]["clock_skew_records"] == 2
+
+
 # --- probe filter ------------------------------------------------------------
 
 def _decoded_udp(sport: int, dport: int):
@@ -239,4 +285,11 @@ def test_probe_filter_port_is_not_treated_as_host():
     assert _matches_filter(pkt, _parse_filter("10.0.0.1"))
     assert not _matches_filter(pkt, _parse_filter("src host 10.0.0.2"))
     assert not _matches_filter(pkt, _parse_filter("tcp"))
-    assert _parse_filter("tcp or udp") is None  # unsupported -> backend BPF decides
+    assert _matches_filter(pkt, _parse_filter("tcp or udp"))
+    assert _matches_filter(pkt, _parse_filter("not tcp"))
+    assert not _matches_filter(pkt, _parse_filter("udp and not port 53"))
+    two_clients = ("host 192.168.130.129 and host 192.168.130.128 or "
+                   "host 10.0.0.1 and host 10.0.0.2")
+    assert _matches_filter(pkt, _parse_filter(two_clients))
+    assert not _matches_filter(pkt, _parse_filter("host 192.168.130.129 or host 10.9.9.9"))
+    assert _parse_filter("(tcp or udp)") is None  # brackets -> backend BPF decides
